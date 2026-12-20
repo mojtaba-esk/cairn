@@ -1,0 +1,29 @@
+File: cairn
+Build ID: 11c4d7df1e8a3a41bf7b8e383a23132f88bae42a
+Type: cpu
+Time: 2026-12-20 18:53:01 UTC
+Duration: 5s, Total samples = 3.71s (74.20%)
+Showing nodes accounting for 1.94s, 52.29% of 3.71s total
+Dropped 207 nodes (cum <= 0.02s)
+Showing top 20 nodes out of 346
+      flat  flat%   sum%        cum   cum%
+     0.97s 26.15% 26.15%      0.97s 26.15%  internal/runtime/syscall/linux.Syscall6
+     0.14s  3.77% 29.92%      0.14s  3.77%  runtime.futex
+     0.11s  2.96% 32.88%      0.11s  2.96%  runtime.memmove
+     0.10s  2.70% 35.58%      0.22s  5.93%  runtime.tryDeferToSpanScan
+     0.09s  2.43% 38.01%      0.32s  8.63%  runtime.scanObject
+     0.06s  1.62% 39.62%      0.06s  1.62%  runtime.heapArenaOf (inline)
+     0.06s  1.62% 41.24%      0.07s  1.89%  runtime.typePointers.next
+     0.05s  1.35% 42.59%      0.05s  1.35%  internal/runtime/gc/scan.scanSpanPackedAVX512
+     0.04s  1.08% 43.67%      0.46s 12.40%  github.com/mojtaba-esk/cairn/internal/store.scanChunks
+     0.04s  1.08% 44.74%      0.04s  1.08%  internal/runtime/maps.memHashAES
+     0.04s  1.08% 45.82%      0.06s  1.62%  runtime.findObject
+     0.04s  1.08% 46.90%      0.04s  1.08%  runtime.memclrNoHeapPointers
+     0.03s  0.81% 47.71%      0.03s  0.81%  runtime.(*spanScanOwnership).or (inline)
+     0.03s  0.81% 48.52%      0.03s  0.81%  runtime.nanotime
+     0.03s  0.81% 49.33%      0.03s  0.81%  runtime.spanClass.sizeclass (inline)
+     0.03s  0.81% 50.13%      0.06s  1.62%  strings.ToLower
+     0.02s  0.54% 50.67%      0.03s  0.81%  github.com/google/uuid.Parse
+     0.02s  0.54% 51.21%      0.27s  7.28%  github.com/jackc/pgx/v5.(*baseRows).Scan
+     0.02s  0.54% 51.75%      0.12s  3.23%  github.com/jackc/pgx/v5/pgproto3.(*Frontend).Receive
+     0.02s  0.54% 52.29%      0.07s  1.89%  github.com/jackc/pgx/v5/pgtype.(*ArrayCodec).decodeBinary

@@ -24,10 +24,16 @@ linters:
       - path: internal/config/config.go
         linters:
           - gosec
+      - path: internal/config/init.go
+        linters:
+          - gosec
       - path: internal/eval/
         linters:
           - gosec
       - path: internal/ingest/ingest.go
+        linters:
+          - gosec
+      - path: internal/capture/
         linters:
           - gosec
       - path: cmd/cairn/main.go

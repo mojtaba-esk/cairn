@@ -17,7 +17,14 @@ Secrets belong in environment variables: `CAIRN_EMBED_API_KEY`, `CAIRN_CHAT_API_
 | `retrieve.min_score` | `0.01` | Fused RRF score floor |
 | `retrieve.min_coverage` | `0.25` | Query-token coverage floor |
 | `chunk.max_tokens` | `256` | Approximate tokens |
+| `ingest.respect_gitignore` | `true` | Skip paths matched by `.gitignore` files under the ingest root |
+| `ingest.secrets_mode` | `redact` | `redact`, `skip`, or `fail` when the capture redactor finds secrets. Override with `CAIRN_INGEST_SECRETS_MODE` |
+| `ingest.include` | docs, Go, YAML/JSON/TOML, RST/AsciiDoc | See [ingest](ingest.md) |
+| `server.ui_enabled` | `false` | Serves the read-only `/ui` debug page |
+| `obs.pprof_enabled` | `false` | Serves `/debug/pprof/` when true |
 | `auth.enabled` | `false` | Static bearer keys, hashed at rest |
+| `auth.keys` | `[]` | Legacy keys; treated as `admin` |
+| `auth.scoped_keys` | `[]` | `{key, scopes}` with `read`, `ingest`, or `admin` |
 | `eval.cassette_dir` | `eval/cassettes` | |
 
 `cairn init` writes a starter file.

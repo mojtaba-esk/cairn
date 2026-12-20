@@ -19,7 +19,7 @@ import (
 )
 
 // IndexVersion is mixed into document hashes so indexing changes force re-ingest.
-const IndexVersion = "2"
+const IndexVersion = "3"
 
 // Chunk is a heading-aware slice of a document.
 type Chunk struct {
@@ -62,6 +62,16 @@ func Split(path string, content []byte, opt Options) ([]Chunk, error) {
 		return HTML(content, opt)
 	case ".pdf":
 		return PDF(content, opt)
+	case ".go":
+		return Go(path, content, opt)
+	case ".yaml", ".yml", ".json":
+		return Structured(path, content, opt)
+	case ".toml":
+		return TOML(content, opt), nil
+	case ".rst":
+		return RST(content, opt), nil
+	case ".adoc", ".asciidoc":
+		return AsciiDoc(content, opt), nil
 	default:
 		return Text(content, opt), nil
 	}
@@ -230,7 +240,11 @@ func packLines(lines []string, trail []string, anchor string, startLine int, pag
 		for j < len(lines) {
 			line := lines[j]
 			add := counter.Count(line + "\n")
-			if tokens > 0 && tokens+add > maxTok {
+			inTable := isTableLine(line) || (j > i && isTableLine(lines[j-1]))
+			if tokens > 0 && tokens+add > maxTok && !inTable {
+				break
+			}
+			if tokens > 0 && tokens+add > maxTok*2 {
 				break
 			}
 			if b.Len() > 0 {
@@ -239,7 +253,7 @@ func packLines(lines []string, trail []string, anchor string, startLine int, pag
 			b.WriteString(line)
 			tokens += add
 			j++
-			if tokens >= maxTok {
+			if tokens >= maxTok && !isTableLine(line) {
 				break
 			}
 		}
@@ -266,6 +280,11 @@ func packLines(lines []string, trail []string, anchor string, startLine int, pag
 		i = next
 	}
 	return out
+}
+
+func isTableLine(line string) bool {
+	s := strings.TrimSpace(line)
+	return strings.HasPrefix(s, "|") && strings.HasSuffix(s, "|")
 }
 
 func lineOf(src []byte, pos int) int {

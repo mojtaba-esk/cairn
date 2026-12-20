@@ -19,7 +19,7 @@ jobs:
       - name: Unit
         run: go test -short -race -count=1 ./...
       - name: Integration
-        run: go test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve
+        run: go test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp
       - name: E2E
         run: go test -race -count=1 -tags=e2e ./e2e/...
       - name: Eval
@@ -29,11 +29,44 @@ jobs:
             docker compose -f deploy/docker-compose.yml exec -T postgres pg_isready -U cairn -d cairn && break
             sleep 1
           done
-          export CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
+          docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cairn -d cairn -tc "SELECT 1 FROM pg_database WHERE datname='cairn_ci'" | grep -q 1 || \
+            docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cairn -d cairn -c "CREATE DATABASE cairn_ci OWNER cairn;"
+          docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cairn -d cairn -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='cairn_ci' AND pid <> pg_backend_pid();"
+          docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cairn -d cairn -c "DROP DATABASE IF EXISTS cairn_ci;"
+          docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cairn -d cairn -c "CREATE DATABASE cairn_ci OWNER cairn;"
+          docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cairn -d cairn_ci -c "CREATE EXTENSION IF NOT EXISTS vector;"
+          export CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn_ci?sslmode=disable
           mkdir -p eval/runs eval/cassettes
-          go run ./cmd/cairn migrate up
-          go run ./cmd/cairn eval run -f eval/set.yaml --mode live -o eval/runs/live.json
-          go run ./cmd/cairn eval run -f eval/set.yaml --mode replay -o eval/runs/latest.json
-          go run ./cmd/cairn eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
+          go run ./cmd/cairn --config eval/ci.yaml migrate up
+          go run ./cmd/cairn --config eval/ci.yaml eval run -f eval/set.yaml --mode live -o eval/runs/live.json
+          go run ./cmd/cairn --config eval/ci.yaml eval run -f eval/set.yaml --mode replay -o eval/runs/latest.json
+          go run ./cmd/cairn --config eval/ci.yaml eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
       - name: Vuln
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Secret scan
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --redact --no-banner --no-git --config .gitleaks.toml
+      - name: Reproducible build
+        run: sh scripts/repro-build.sh
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Build docs site
+        run: make docs
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image
+        run: docker build -t cairn:ci -f deploy/Dockerfile .
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: cairn:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL

@@ -132,6 +132,29 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Hit"
+  /v1/chat/completions:
+    post:
+      operationId: chatCompletions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                model: { type: string }
+                stream: { type: boolean }
+                messages:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      role: { type: string }
+                      content: {}
+      responses:
+        "200":
+          description: OpenAI-compatible completion with Cairn citation extensions
   /v1/ask:
     post:
       operationId: ask

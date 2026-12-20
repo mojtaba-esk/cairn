@@ -9,7 +9,7 @@ import (
 
 func TestEmbedBatches(t *testing.T) {
 	t.Parallel()
-	vecs, err := embedBatches(context.Background(), provider.FakeEmbedder{Dim: 8, Model: "fake-embed"}, []string{"a", "b", "c"}, 2)
+	vecs, err := embedBatches(context.Background(), provider.FakeEmbedder{Dim: 8, Model: "fake-embed"}, []string{"a", "b", "c"}, 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

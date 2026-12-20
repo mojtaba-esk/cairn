@@ -1,0 +1,15 @@
+version: 1
+name: review-fixture
+cases:
+  - id: keep
+    question: "Keep this?"
+    answerable: true
+    reviewed: false
+  - id: drop
+    question: "Drop this?"
+    answerable: true
+    reviewed: false
+  - id: edit
+    question: "Old question?"
+    answerable: true
+    reviewed: false

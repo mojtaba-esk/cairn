@@ -1,0 +1,8 @@
+gate:
+  metrics:
+    hit_at_5: { pass: 0.80, warn: 0.70 }
+    abstention_accuracy: { pass: 0.80, warn: 0.70 }
+    citation_validity: { pass: 1.00 }
+  regression:
+    max_drop: 0.03
+    min_cases: 1

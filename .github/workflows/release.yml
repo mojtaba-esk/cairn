@@ -23,4 +23,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign checksums
+        env:
+          COSIGN_YES: "true"
+        run: cosign sign-blob --yes --bundle dist/checksums.txt.bundle dist/checksums.txt
       - uses: anchore/sbom-action@f6c3d0fe42c3cf876e3462574e4c9416b5e0f07a # v0.9.0
+        with:
+          path: dist
+          format: spdx-json
+          output-file: dist/sbom.spdx.json

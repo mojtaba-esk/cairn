@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/mojtaba-esk/cairn/internal/app"
+	"github.com/mojtaba-esk/cairn/internal/cairnmcp"
+	"github.com/mojtaba-esk/cairn/internal/config"
 	"github.com/mojtaba-esk/cairn/internal/generate"
 	"github.com/mojtaba-esk/cairn/internal/obs"
 	"github.com/mojtaba-esk/cairn/internal/provider"
@@ -50,8 +53,16 @@ func New(a *app.App, log *slog.Logger, metrics *obs.Metrics) *Server {
 		ingestSem: make(chan struct{}, n),
 	}
 	if a.Store != nil {
+		var stale []string
+		for i := 0; i < 256; i++ {
+			stale = append(stale, fmt.Sprintf("config-%d", i), fmt.Sprintf("scoped-%d", i))
+		}
+		_ = a.Store.DeleteNamedAPIKeys(context.Background(), stale)
 		for i, k := range a.Cfg.Auth.Keys {
 			_ = a.Store.InsertAPIKey(context.Background(), fmt.Sprintf("config-%d", i), HashKey(k))
+		}
+		for i, sk := range a.Cfg.Auth.ScopedKeys {
+			_ = a.Store.InsertAPIKeyScoped(context.Background(), fmt.Sprintf("scoped-%d", i), HashKey(sk.Key), sk.Scopes)
 		}
 	}
 	s.routes()
@@ -74,6 +85,25 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/ingest/runs/{id}", s.getRun)
 	s.mux.HandleFunc("POST /v1/search", s.search)
 	s.mux.HandleFunc("POST /v1/ask", s.ask)
+	s.mux.HandleFunc("POST /v1/chat/completions", s.chatCompletions)
+	mcpHandler := cairnmcp.New(s.App).HTTPHandler()
+	s.mux.Handle("/mcp", mcpHandler)
+	s.mux.Handle("/mcp/", mcpHandler)
+	s.registerUI()
+	s.registerPprof()
+}
+
+func (s *Server) registerPprof() {
+	if s.App == nil || !s.App.Cfg.Obs.PprofEnabled {
+		return
+	}
+	s.mux.HandleFunc("GET /debug/pprof/", pprof.Index)
+	s.mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
+	s.mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+	s.mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
+	s.mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+	s.mux.Handle("GET /debug/pprof/heap", pprof.Handler("heap"))
+	s.mux.Handle("GET /debug/pprof/goroutine", pprof.Handler("goroutine"))
 }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
@@ -115,6 +145,7 @@ func (s *Server) createSource(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "create source", err.Error())
 		return
 	}
+	_ = s.App.Store.Audit(r.Context(), actorFrom(r.Context()), "create_source", src.ID.String())
 	writeJSON(w, http.StatusCreated, src)
 }
 
@@ -128,6 +159,7 @@ func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "delete source", err.Error())
 		return
 	}
+	_ = s.App.Store.Audit(r.Context(), actorFrom(r.Context()), "delete_source", id.String())
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -154,21 +186,24 @@ func (s *Server) ingestSource(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "create run", err.Error())
 		return
 	}
-	go s.runIngest(context.WithoutCancel(r.Context()), src, run)
+	_ = s.App.Store.Audit(r.Context(), actorFrom(r.Context()), "ingest", src.URI)
+	go s.runIngest(context.WithoutCancel(r.Context()), src, run, actorFrom(r.Context()))
 	writeJSON(w, http.StatusAccepted, map[string]string{"run_id": run.ID.String()})
 }
 
-func (s *Server) runIngest(ctx context.Context, src store.Source, run store.IngestRun) {
+func (s *Server) runIngest(ctx context.Context, src store.Source, run store.IngestRun, actor string) {
 	defer func() { <-s.ingestSem }()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	start := time.Now()
+	pipe := s.App.Ingest
+	pipe.Actor = actor
 	var ingestErr error
 	switch src.Kind {
 	case "git":
-		_, ingestErr = s.App.Ingest.IngestGit(ctx, src.URI)
+		_, ingestErr = pipe.IngestGit(ctx, src.URI)
 	default:
-		_, ingestErr = s.App.Ingest.IngestPath(ctx, src.URI)
+		_, ingestErr = pipe.IngestPath(ctx, src.URI)
 	}
 	if s.Metrics != nil {
 		s.Metrics.IngestDuration.Observe(time.Since(start).Seconds())
@@ -415,7 +450,15 @@ func (s *Server) timeout(next http.Handler) http.Handler {
 	if d <= 0 {
 		return next
 	}
-	return http.TimeoutHandler(next, d, `{"title":"timeout"}`)
+	timed := http.TimeoutHandler(next, d, `{"title":"timeout"}`)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Streamable HTTP MCP sessions outlive a single JSON request timeout.
+		if strings.HasPrefix(r.URL.Path, "/mcp") || strings.HasPrefix(r.URL.Path, "/debug/pprof") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		timed.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) bodyLimit(next http.Handler) http.Handler {
@@ -452,17 +495,36 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			return
 		}
 		got := HashKey(key)
+		var scopes []string
+		actor := ""
 		ok := false
-		for _, want := range s.App.Cfg.Auth.Keys {
+		for i, want := range s.App.Cfg.Auth.Keys {
 			if subtle.ConstantTimeCompare(got, HashKey(want)) == 1 {
 				ok = true
+				scopes = []string{"admin"}
+				actor = fmt.Sprintf("config-%d", i)
+			}
+		}
+		for i, sk := range s.App.Cfg.Auth.ScopedKeys {
+			if subtle.ConstantTimeCompare(got, HashKey(sk.Key)) == 1 {
+				ok = true
+				scopes = sk.Scopes
+				actor = fmt.Sprintf("scoped-%d", i)
 			}
 		}
 		if s.App.Store != nil {
-			if hashes, err := s.App.Store.ListAPIKeyHashes(r.Context()); err == nil {
-				for _, want := range hashes {
-					if subtle.ConstantTimeCompare(got, want) == 1 {
+			if keys, err := s.App.Store.ListAPIKeys(r.Context()); err == nil {
+				for _, stored := range keys {
+					if subtle.ConstantTimeCompare(got, stored.Hash) == 1 {
 						ok = true
+						if stored.Name != "" {
+							actor = stored.Name
+						}
+						if len(stored.Scopes) > 0 {
+							scopes = stored.Scopes
+						} else if len(scopes) == 0 {
+							scopes = []string{"admin"}
+						}
 					}
 				}
 			}
@@ -471,12 +533,38 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			writeProblem(w, http.StatusUnauthorized, "unauthorized", "invalid api key")
 			return
 		}
+		need := requiredScope(r)
+		if !config.HasScope(scopes, need) {
+			writeProblem(w, http.StatusForbidden, "forbidden", "api key missing "+need+" scope")
+			return
+		}
 		if !s.limit.allow(key) {
 			writeProblem(w, http.StatusTooManyRequests, "rate limited", "too many requests")
 			return
 		}
-		next.ServeHTTP(w, r)
+		if actor == "" {
+			actor = "authenticated"
+		}
+		next.ServeHTTP(w, r.WithContext(withActor(r.Context(), actor)))
 	})
+}
+
+func requiredScope(r *http.Request) string {
+	path := r.URL.Path
+	switch {
+	case strings.HasPrefix(path, "/mcp"):
+		return "read"
+	case path == "/v1/search" || path == "/v1/ask" || path == "/v1/chat/completions":
+		return "read"
+	case path == "/v1/sources" && r.Method == http.MethodGet:
+		return "read"
+	case strings.HasPrefix(path, "/v1/ingest/"):
+		return "read"
+	case strings.HasPrefix(path, "/v1/sources"):
+		return "ingest"
+	default:
+		return "admin"
+	}
 }
 
 type rateLimiter struct {
@@ -514,4 +602,17 @@ func (r *rateLimiter) allow(key string) bool {
 	}
 	r.tokens[key] = tok - 1
 	return true
+}
+
+type actorCtxKey struct{}
+
+func withActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, actorCtxKey{}, actor)
+}
+
+func actorFrom(ctx context.Context) string {
+	if v, ok := ctx.Value(actorCtxKey{}).(string); ok && v != "" {
+		return v
+	}
+	return "anonymous"
 }

@@ -47,13 +47,31 @@ func TestEnvOverride(t *testing.T) {
 	}
 }
 
+func TestInvalidEmbedDimEnv(t *testing.T) {
+	t.Setenv("CAIRN_EMBED_DIM", "not-a-number")
+	if _, err := Load(""); err == nil {
+		t.Fatal("expected invalid CAIRN_EMBED_DIM to fail validation")
+	}
+}
+
 func TestRedacted(t *testing.T) {
 	t.Parallel()
 	cfg := Default()
 	cfg.Embed.APIKey = "secret"
 	cfg.Auth.Keys = []string{"k"}
+	cfg.Auth.ScopedKeys = []ScopedKey{{Key: "scoped", Scopes: []string{"read"}}}
 	r := cfg.Redacted()
-	if r.Embed.APIKey != "***" || r.Auth.Keys[0] != "***" {
+	if r.Embed.APIKey != "***" || r.Auth.Keys[0] != "***" || r.Auth.ScopedKeys[0].Key != "***" {
 		t.Fatalf("not redacted: %+v", r)
+	}
+}
+
+func TestHasScope(t *testing.T) {
+	t.Parallel()
+	if !HasScope([]string{"admin"}, "ingest") {
+		t.Fatal("admin should include ingest")
+	}
+	if HasScope([]string{"read"}, "ingest") {
+		t.Fatal("read must not include ingest")
 	}
 }

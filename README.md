@@ -10,7 +10,7 @@ Status: **v0.x**. The HTTP API and golden-set format can still change. See [docs
 
 ## 60-second quickstart
 
-Requirements: Docker, Go 1.27+.
+Requirements: Docker, Go 1.27+ on `PATH`.
 
 ```bash
 docker compose -f deploy/docker-compose.yml up -d postgres
@@ -21,9 +21,13 @@ export CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=di
 ./bin/cairn demo
 ```
 
-The demo ingests `examples/runbooks`, asks “How do I fail over the payments database?”, runs a healthy eval, then re-runs with a degraded retriever. The healthy gate passes. The degraded gate fails with a readable diff.
+The demo uses the default fake providers. It does not load a local `cairn.yaml` unless you pass `--config`. `make demo` and `make eval` use `eval/ci.yaml` so a developer Ollama config cannot change the gate.
 
-`make demo` does the same after starting Postgres.
+If migrate fails because the stored embedding dimension does not match config, run `cairn doctor`, then `cairn reindex` and ingest again.
+
+The demo ingests `examples/runbooks`, asks “How do I fail over the payments database?”, runs a healthy eval, then re-runs with a degraded retriever. The healthy gate passes. The degraded gate fails with a readable diff. Fake-chat answers are extractive and deterministic; they are not a production model.
+
+Cairn sends no telemetry. Outbound calls go only to configured providers.
 
 ## Why Cairn
 
@@ -37,11 +41,13 @@ The most important test is the degraded-retriever suite: the same golden set is 
 
 ## Features
 
-- Ingest Markdown, text, HTML, text PDFs, directories, and Git URLs with SSRF checks
+- Ingest Markdown, text, HTML, text PDFs, Go, YAML/JSON/TOML, OpenAPI, directories, and Git URLs with SSRF checks
 - Heading-aware chunks with citation metadata
-- REST API (OpenAPI 3.1), SSE, optional hashed API keys
+- REST API (OpenAPI 3.1), SSE, optional hashed API keys with read/ingest/admin scopes
+- Read-only MCP (`cairn mcp`) and OpenAI-compatible `/v1/chat/completions`
 - Providers: fake, OpenAI-compatible, Ollama, Anthropic chat
-- `cairn eval run|diff|gate|export`
+- `cairn eval run|diff|gate|export|import|synthesize|review|report|history|badge|flake|calibrate|explain`
+- `cairn capture` for bounded incident snapshots; `cairn doctor` for first-run checks
 
 ```mermaid
 flowchart LR
@@ -62,7 +68,22 @@ flowchart LR
 ## Docs
 
 - [Quickstart](docs/quickstart.md)
+- [Install](docs/install.md)
+- [Why Cairn](docs/why.md)
 - [Eval guide](docs/eval.md)
+- [GitHub Action](docs/action.md)
+- [Starter](examples/starter/README.md)
+- [Results](docs/results/README.md)
+- [Celestia trial](docs/results/campaign-3-celestia/README.md)
+- [Demo transcript](docs/results/demo-transcript.txt)
+- [Golden sets](docs/golden-set.md)
+- [Snapshots](docs/snapshots.md)
+- [Interop](docs/interop.md)
+- [Ingest](docs/ingest.md)
+- [Backup](docs/backup.md)
+- [Upgrade](docs/upgrade.md)
+- [Operator errors](docs/errors.md)
+- [Performance](docs/performance.md)
 - [Configuration](docs/configuration.md)
 - [Security](docs/security.md)
 - [Failure modes](docs/failure-modes.md)

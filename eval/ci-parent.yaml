@@ -1,0 +1,13 @@
+database:
+  url: postgres://cairn:cairn@localhost:5433/cairn_ci?sslmode=disable
+embed:
+  provider: fake
+  model: fake-embed
+  dim: 384
+chat:
+  provider: fake
+  model: fake-chat
+retrieve:
+  parent_section: true
+eval:
+  cassette_dir: eval/cassettes

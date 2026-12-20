@@ -68,4 +68,46 @@ func TestMigrateSearchAndIdempotentReplace(t *testing.T) {
 	if err := st.MigrateDown(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpgradeFromPreviousMigrationAndInterrupt(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, testdb.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MigrateDown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertAPIKeyScoped(ctx, "reader", []byte("hash"), []string{"read"}); err != nil {
+		t.Fatal(err)
+	}
+	src, err := st.UpsertSource(ctx, "dir", "/tmp/resume", "fake|fake-embed|4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.CreateRun(ctx, src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InterruptRunning(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "interrupted" {
+		t.Fatalf("status %s", got.Status)
+	}
 }

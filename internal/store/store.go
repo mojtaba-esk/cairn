@@ -473,6 +473,47 @@ func (s *Store) FinishRun(ctx context.Context, id uuid.UUID, status, errMsg stri
 	return err
 }
 
+// Audit writes an ingest/admin event. It must not include document contents.
+func (s *Store) Audit(ctx context.Context, actor, action, target string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO audit_events (id, actor, action, target) VALUES ($1,$2,$3,$4)`, uuid.New(), actor, action, target)
+	return err
+}
+
+// AuditEvent is an ingest/admin record without document contents.
+type AuditEvent struct {
+	Actor  string
+	Action string
+	Target string
+	At     time.Time
+}
+
+// ListAudit returns recent audit events, newest first.
+func (s *Store) ListAudit(ctx context.Context, limit int) ([]AuditEvent, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `SELECT actor, action, target, at FROM audit_events ORDER BY at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditEvent
+	for rows.Next() {
+		var e AuditEvent
+		if err := rows.Scan(&e.Actor, &e.Action, &e.Target, &e.At); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// InterruptRunning marks leftover running ingest jobs after a crash.
+func (s *Store) InterruptRunning(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `UPDATE ingest_runs SET status='interrupted', error='process stopped before ingest finished', finished_at=now() WHERE status='running'`)
+	return err
+}
+
 // GetRun loads an ingest run.
 func (s *Store) GetRun(ctx context.Context, id uuid.UUID) (IngestRun, error) {
 	var r IngestRun
@@ -481,28 +522,120 @@ func (s *Store) GetRun(ctx context.Context, id uuid.UUID) (IngestRun, error) {
 	return r, err
 }
 
-// InsertAPIKey stores a hashed key.
+// APIKey is a stored credential. The plaintext secret is never persisted.
+type APIKey struct {
+	Name   string
+	Hash   []byte
+	Scopes []string
+}
+
+// InsertAPIKey stores a hashed key with admin scope.
 func (s *Store) InsertAPIKey(ctx context.Context, name string, hash []byte) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO api_keys (id, name, hash) VALUES ($1,$2,$3) ON CONFLICT (hash) DO NOTHING`, uuid.New(), name, hash)
+	return s.InsertAPIKeyScoped(ctx, name, hash, []string{"admin"})
+}
+
+// InsertAPIKeyScoped stores a hashed key and its scopes.
+func (s *Store) InsertAPIKeyScoped(ctx context.Context, name string, hash []byte, scopes []string) error {
+	if len(scopes) == 0 {
+		scopes = []string{"admin"}
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO api_keys (id, name, hash, scopes) VALUES ($1,$2,$3,$4) ON CONFLICT (hash) DO NOTHING`, uuid.New(), name, hash, scopes)
+	return err
+}
+
+// DeleteNamedAPIKeys removes stored hashes for the given key names.
+func (s *Store) DeleteNamedAPIKeys(ctx context.Context, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM api_keys WHERE name = ANY($1)`, names)
 	return err
 }
 
 // ListAPIKeyHashes returns stored key hashes.
 func (s *Store) ListAPIKeyHashes(ctx context.Context) ([][]byte, error) {
-	rows, err := s.pool.Query(ctx, `SELECT hash FROM api_keys`)
+	keys, err := s.ListAPIKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([][]byte, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, k.Hash)
+	}
+	return out, nil
+}
+
+// ListAPIKeys returns stored hashes and scopes.
+func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
+	rows, err := s.pool.Query(ctx, `SELECT name, hash, scopes FROM api_keys`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out [][]byte
+	var out []APIKey
 	for rows.Next() {
-		var h []byte
-		if err := rows.Scan(&h); err != nil {
+		var k APIKey
+		if err := rows.Scan(&k.Name, &k.Hash, &k.Scopes); err != nil {
 			return nil, err
 		}
-		out = append(out, h)
+		out = append(out, k)
 	}
 	return out, rows.Err()
+}
+
+// GetChunk loads one chunk by id.
+func (s *Store) GetChunk(ctx context.Context, id uuid.UUID) (Chunk, error) {
+	var c Chunk
+	err := s.pool.QueryRow(ctx, `
+		SELECT c.id, c.document_id, c.ordinal, c.text, c.heading_trail, c.heading_anchor,
+		       c.start_line, c.end_line, c.page, c.token_count, c.embedding_fingerprint, d.path
+		FROM chunks c
+		JOIN documents d ON d.id = c.document_id
+		WHERE c.id=$1
+	`, id).Scan(&c.ID, &c.DocumentID, &c.Ordinal, &c.Text, &c.HeadingTrail, &c.HeadingAnchor,
+		&c.StartLine, &c.EndLine, &c.Page, &c.TokenCount, &c.EmbeddingFingerprint, &c.Path)
+	return c, err
+}
+
+// ListChunksByDocument returns indexed chunks for a document in ordinal order.
+func (s *Store) ListChunksByDocument(ctx context.Context, documentID uuid.UUID) ([]Chunk, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.id, c.document_id, c.ordinal, c.text, c.heading_trail, c.heading_anchor,
+		       c.start_line, c.end_line, c.page, c.token_count, c.embedding_fingerprint, d.path,
+		       0::float8 AS score
+		FROM chunks c
+		JOIN documents d ON d.id = c.document_id
+		WHERE c.document_id=$1
+		ORDER BY c.ordinal
+	`, documentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanChunks(rows, "")
+}
+
+// DocumentText concatenates chunk bodies for a document path.
+func (s *Store) DocumentText(ctx context.Context, path string) (string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.text FROM chunks c
+		JOIN documents d ON d.id = c.document_id
+		WHERE d.path=$1
+		ORDER BY c.ordinal
+	`, path)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var parts []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return "", err
+		}
+		parts = append(parts, t)
+	}
+	return strings.Join(parts, "\n"), rows.Err()
 }
 
 // ClearChunks drops chunk embeddings so ingest can rebuild them. Callers should re-ingest.

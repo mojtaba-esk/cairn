@@ -1,6 +1,6 @@
 # Eval guide
 
-Golden sets are YAML files (`version: 1`) with cases. Each case has a question, `answerable`, and optional `expect.sources`, `must_contain`, and `must_not_contain`.
+Golden sets are YAML files (`version: 1`) with cases. Each case has a question, `answerable`, and optional `expect.sources`, `must_contain`, and `must_not_contain`. Optional `reviewed` and `reviewer` fields record human review. See [How to build a good golden set](golden-set.md).
 
 ```bash
 cairn eval run -f eval/set.yaml --mode live -o eval/runs/live.json
@@ -8,19 +8,33 @@ cairn eval run -f eval/set.yaml --mode replay -o eval/runs/latest.json
 cairn eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
 cairn eval diff eval/runs/base.json eval/runs/latest.json
 cairn eval export --format ragas-jsonl
+cairn eval synthesize --corpus examples/runbooks
+cairn eval review -f eval/candidates.yaml --reviewer your-name
+cairn eval history --dir eval/runs
+cairn eval badge eval/runs/latest.json
+cairn eval flake -f eval/set.yaml -n 3 --mode replay
+cairn eval calibrate -f eval/calibration.yaml
 ```
 
 `--mode live` records provider cassettes. `--mode replay` fails if a cassette is missing and tells you to re-record.
+
+Unreviewed cases are skipped by `eval run` and never enter the gate artifact. `eval export` writes only reviewed cases. Default Ragas export uses current `user_input` / `reference` fields. `--format ragas-legacy-jsonl` keeps the older `question` / `ground_truth` shape.
+
+`make eval` recreates the `cairn_ci` database first so leftover sources cannot change the gate. A manual `cairn eval run` still searches every source currently indexed.
 
 ## Deterministic metrics
 
 The default gate uses hit@k, recall@k, MRR, nDCG@k, citation validity/presence/correctness, must-contain checks, and abstention accuracy. No LLM is required.
 
+`eval run` and `eval report` print bootstrap 95% intervals, a warning when the reviewed sample is below 30, per-tag breakdowns, and a likely failure category for each failed case.
+
+`must_contain` and `must_not_contain` needles are matched as regular expressions when they compile, otherwise as plain substrings. A needle such as `payments.events.dlq` therefore treats `.` as a wildcard. Prefer literals that do not rely on regex metacharacters, or escape them.
+
 ## Optional LLM judge
 
 `eval.judge_enabled` turns on faithfulness and answer relevance. These scores are **noisy**. Judges can be biased and unstable, and Cairn does not claim they match human labels. Cache keys include rubric version `v1`.
 
-To calibrate: sample 20–30 cases, label them by hand, and compare judge scores to those labels. Treat disagreement as a reason to distrust the judge, not as a product metric.
+To calibrate: sample 20–30 cases, label them by hand, and run `cairn eval calibrate`. The command reports Cohen's kappa and warns when agreement is poor. Treat disagreement as a reason to distrust the judge, not as a product metric.
 
 ## Gate exit codes
 

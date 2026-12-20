@@ -4,6 +4,8 @@
 
 `docker compose -f deploy/docker-compose.yml up --build` starts Postgres and Cairn. Add `--profile ollama` for a local Ollama container.
 
+`cairn serve` applies migrations on start. A leftover volume with a different embedding dimension fails readiness; run `cairn doctor` and follow [install](install.md).
+
 ## Helm
 
 ```bash

@@ -14,10 +14,12 @@ import (
 	"sync"
 
 	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	gitclient "github.com/go-git/go-git/v5/plumbing/transport/client"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/google/uuid"
 
+	"github.com/mojtaba-esk/cairn/internal/capture"
 	"github.com/mojtaba-esk/cairn/internal/chunk"
 	"github.com/mojtaba-esk/cairn/internal/config"
 	"github.com/mojtaba-esk/cairn/internal/provider"
@@ -31,6 +33,7 @@ type Pipeline struct {
 	Embed  provider.Embedder
 	Config config.Config
 	Guard  ssrf.Guard
+	Actor  string
 }
 
 // Result summarizes an ingest run.
@@ -40,6 +43,9 @@ type Result struct {
 	Skipped  int
 	Failed   int
 	Deleted  int
+	Ignored  int
+	Binary   int
+	ByExt    map[string]int
 }
 
 // IngestPath ingests a local directory or file tree.
@@ -95,11 +101,32 @@ func (p Pipeline) IngestGit(ctx context.Context, rawURL string) (Result, error) 
 }
 
 func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) (Result, error) {
-	res := Result{SourceID: src.ID}
+	res := Result{SourceID: src.ID, ByExt: map[string]int{}}
+	ignore, err := loadIgnore(root, p.Config.Ingest.RespectGitignore)
+	if err != nil {
+		return res, err
+	}
 	var keep []string
-	err := filepath.WalkDir(root, func(pName string, d fs.DirEntry, err error) error {
+	type fileJob struct{ abs, rel string }
+	var jobs []fileJob
+	err = filepath.WalkDir(root, func(pName string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		relWalk, relErr := filepath.Rel(root, pName)
+		if relErr != nil {
+			return relErr
+		}
+		relSlashWalk := filepath.ToSlash(relWalk)
+		if relSlashWalk == "." {
+			relSlashWalk = ""
+		}
+		if ignore != nil && relSlashWalk != "" && ignore.Match(strings.Split(relSlashWalk, "/"), d.IsDir()) {
+			res.Ignored++
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if d.IsDir() {
 			base := d.Name()
@@ -123,77 +150,18 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 			return nil
 		}
 		keep = append(keep, relSlash)
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if info.Size() > p.Config.Ingest.MaxFileBytes {
-			_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, "", "file exceeds max_file_bytes")
-			res.Failed++
-			return nil
-		}
-		body, err := os.ReadFile(pName)
-		if err != nil {
-			_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, "", err.Error())
-			res.Failed++
-			return nil
-		}
-		sum := sha256.Sum256(append([]byte(chunk.IndexVersion+"\n"), body...))
-		hash := hex.EncodeToString(sum[:])
-		if existing, err := p.Store.GetDocument(ctx, src.ID, relSlash); err == nil && existing.ContentHash == hash && existing.Status == "indexed" {
-			res.Skipped++
-			return nil
-		}
-		chunks, err := chunk.Split(relSlash, body, chunk.Options{MaxTokens: p.Config.Chunk.MaxTokens, Overlap: p.Config.Chunk.Overlap})
-		if err != nil {
-			_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, hash, err.Error())
-			res.Failed++
-			return nil
-		}
-		texts := make([]string, len(chunks))
-		for i, c := range chunks {
-			texts[i] = chunk.IndexText(relSlash, c.HeadingTrail, c.Text)
-		}
-		var vecs [][]float32
-		if len(texts) > 0 {
-			vecs, err = embedBatches(ctx, p.Embed, texts, 16)
-			if err != nil {
-				return fmt.Errorf("embed %s: %w", relSlash, err)
-			}
-		}
-		stored := make([]store.Chunk, len(chunks))
-		fp := p.Embed.Fingerprint()
-		for i, c := range chunks {
-			stored[i] = store.Chunk{
-				ID:                   uuid.New(),
-				Ordinal:              i,
-				Text:                 c.Text,
-				HeadingTrail:         c.HeadingTrail,
-				HeadingAnchor:        c.HeadingAnchor,
-				StartLine:            c.StartLine,
-				EndLine:              c.EndLine,
-				Page:                 c.Page,
-				TokenCount:           c.TokenCount,
-				Embedding:            vecs[i],
-				EmbeddingFingerprint: fp,
-				Path:                 relSlash,
-			}
-		}
-		doc := store.Document{
-			ID:          uuid.New(),
-			SourceID:    src.ID,
-			Path:        relSlash,
-			ContentHash: hash,
-			Status:      "indexed",
-		}
-		if err := p.Store.ReplaceDocument(ctx, doc, stored, p.Config.Retrieve.FTSLanguage); err != nil {
-			return err
-		}
-		res.Indexed++
+		jobs = append(jobs, fileJob{abs: pName, rel: relSlash})
 		return nil
 	})
 	if err != nil {
 		return res, err
+	}
+	// Keep document write order stable so retrieval ties and HNSW inserts stay deterministic.
+	var mu sync.Mutex
+	for _, job := range jobs {
+		if err := p.ingestFile(ctx, src, job.abs, job.rel, &res, &mu); err != nil {
+			return res, err
+		}
 	}
 	before, _ := p.Store.ListDocumentPaths(ctx, src.ID)
 	if err := p.Store.DeleteMissing(ctx, src.ID, keep); err != nil {
@@ -204,7 +172,179 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 	if res.Deleted < 0 {
 		res.Deleted = 0
 	}
+	actor := p.Actor
+	if actor == "" {
+		actor = "cli"
+	}
+	if err := p.Store.Audit(ctx, actor, "ingest", src.URI); err != nil {
+		return res, fmt.Errorf("audit ingest: %w", err)
+	}
 	return res, nil
+}
+
+func (p Pipeline) ingestFile(ctx context.Context, src store.Source, abs, relSlash string, res *Result, mu *sync.Mutex) error {
+	info, err := os.Stat(abs)
+	if err != nil {
+		return err
+	}
+	if info.Size() > p.Config.Ingest.MaxFileBytes {
+		_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, "", "file exceeds max_file_bytes")
+		mu.Lock()
+		res.Failed++
+		mu.Unlock()
+		return nil
+	}
+	body, err := os.ReadFile(abs)
+	if err != nil {
+		_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, "", err.Error())
+		mu.Lock()
+		res.Failed++
+		mu.Unlock()
+		return nil
+	}
+	if strings.ToLower(filepath.Ext(relSlash)) != ".pdf" && chunk.IsBinary(body) {
+		_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, "", "binary file skipped")
+		mu.Lock()
+		res.Binary++
+		res.Failed++
+		mu.Unlock()
+		return nil
+	}
+	pdf := strings.ToLower(filepath.Ext(relSlash)) == ".pdf"
+	if !pdf {
+		next, err := p.applySecretPolicy(ctx, src.ID, relSlash, body, res, mu)
+		if err != nil || next == nil {
+			return err
+		}
+		body = next
+	}
+	sum := sha256.Sum256(append([]byte(chunk.IndexVersion+"\n"), body...))
+	hash := hex.EncodeToString(sum[:])
+	if existing, err := p.Store.GetDocument(ctx, src.ID, relSlash); err == nil && existing.ContentHash == hash && existing.Status == "indexed" {
+		mu.Lock()
+		res.Skipped++
+		mu.Unlock()
+		return nil
+	}
+	chunks, err := chunk.Split(relSlash, body, chunk.Options{MaxTokens: p.Config.Chunk.MaxTokens, Overlap: p.Config.Chunk.Overlap})
+	if err != nil {
+		_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, hash, err.Error())
+		mu.Lock()
+		res.Failed++
+		mu.Unlock()
+		return nil
+	}
+	if pdf {
+		var joined strings.Builder
+		for _, c := range chunks {
+			joined.WriteString(c.Text)
+			joined.WriteByte('\n')
+		}
+		next, err := p.applySecretPolicy(ctx, src.ID, relSlash, []byte(joined.String()), res, mu)
+		if err != nil || next == nil {
+			return err
+		}
+		for i := range chunks {
+			text, _ := capture.Redact(chunks[i].Text)
+			chunks[i].Text = text
+		}
+	}
+	texts := make([]string, len(chunks))
+	for i, c := range chunks {
+		texts[i] = chunk.IndexText(relSlash, c.HeadingTrail, c.Text)
+	}
+	var vecs [][]float32
+	if len(texts) > 0 {
+		vecs, err = embedBatches(ctx, p.Embed, texts, 16, 4)
+		if err != nil {
+			return fmt.Errorf("embed %s: %w", relSlash, err)
+		}
+	}
+	stored := make([]store.Chunk, len(chunks))
+	fp := p.Embed.Fingerprint()
+	for i, c := range chunks {
+		stored[i] = store.Chunk{
+			ID:                   uuid.New(),
+			Ordinal:              i,
+			Text:                 c.Text,
+			HeadingTrail:         c.HeadingTrail,
+			HeadingAnchor:        c.HeadingAnchor,
+			StartLine:            c.StartLine,
+			EndLine:              c.EndLine,
+			Page:                 c.Page,
+			TokenCount:           c.TokenCount,
+			Embedding:            vecs[i],
+			EmbeddingFingerprint: fp,
+			Path:                 relSlash,
+		}
+	}
+	doc := store.Document{
+		ID:          uuid.New(),
+		SourceID:    src.ID,
+		Path:        relSlash,
+		ContentHash: hash,
+		Status:      "indexed",
+	}
+	if err := p.Store.ReplaceDocument(ctx, doc, stored, p.Config.Retrieve.FTSLanguage); err != nil {
+		return err
+	}
+	ext := strings.ToLower(filepath.Ext(relSlash))
+	if ext == "" {
+		ext = "(none)"
+	}
+	mu.Lock()
+	res.Indexed++
+	res.ByExt[ext]++
+	mu.Unlock()
+	return nil
+}
+
+func loadIgnore(root string, enabled bool) (gitignore.Matcher, error) {
+	if !enabled {
+		return nil, nil
+	}
+	var patterns []gitignore.Pattern
+	err := filepath.WalkDir(root, func(pName string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() != ".gitignore" {
+			return nil
+		}
+		body, err := os.ReadFile(pName)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(pName))
+		if err != nil {
+			return err
+		}
+		var domain []string
+		if rel != "." {
+			domain = strings.Split(filepath.ToSlash(rel), "/")
+		}
+		for _, line := range strings.Split(string(body), "\n") {
+			line = strings.TrimRight(line, "\r")
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			patterns = append(patterns, gitignore.ParsePattern(line, domain))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(patterns) == 0 {
+		return nil, nil
+	}
+	return gitignore.NewMatcher(patterns), nil
 }
 
 func allowed(rel string, include, exclude []string) bool {
@@ -248,24 +388,81 @@ func globMatch(pattern, rel string) bool {
 	return ok
 }
 
-func embedBatches(ctx context.Context, emb provider.Embedder, texts []string, size int) ([][]float32, error) {
+func embedBatches(ctx context.Context, emb provider.Embedder, texts []string, size, workers int) ([][]float32, error) {
 	if size <= 0 {
 		size = 16
 	}
-	out := make([][]float32, 0, len(texts))
+	if workers <= 0 {
+		workers = 1
+	}
+	type job struct {
+		start, end int
+	}
+	var jobs []job
 	for i := 0; i < len(texts); i += size {
 		end := i + size
 		if end > len(texts) {
 			end = len(texts)
 		}
-		vecs, err := emb.Embed(ctx, texts[i:end])
+		jobs = append(jobs, job{start: i, end: end})
+	}
+	out := make([][]float32, len(texts))
+	errCh := make(chan error, len(jobs))
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for _, jb := range jobs {
+		jb := jb
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case <-ctx.Done():
+				errCh <- ctx.Err()
+				return
+			case sem <- struct{}{}:
+			}
+			defer func() { <-sem }()
+			vecs, err := emb.Embed(ctx, texts[jb.start:jb.end])
+			if err != nil {
+				errCh <- err
+				return
+			}
+			if len(vecs) != jb.end-jb.start {
+				errCh <- fmt.Errorf("embedder returned %d vectors for %d inputs", len(vecs), jb.end-jb.start)
+				return
+			}
+			copy(out[jb.start:jb.end], vecs)
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
 		if err != nil {
 			return nil, err
 		}
-		if len(vecs) != end-i {
-			return nil, fmt.Errorf("embedder returned %d vectors for %d inputs", len(vecs), end-i)
-		}
-		out = append(out, vecs...)
 	}
 	return out, nil
+}
+
+func (p Pipeline) applySecretPolicy(ctx context.Context, sourceID uuid.UUID, relSlash string, body []byte, res *Result, mu *sync.Mutex) ([]byte, error) {
+	redacted, counts := capture.Redact(string(body))
+	if counts.Total() == 0 {
+		return body, nil
+	}
+	switch p.Config.Ingest.SecretsMode {
+	case "fail":
+		_ = p.Store.MarkDocumentFailed(ctx, sourceID, relSlash, "", "secrets detected")
+		mu.Lock()
+		res.Failed++
+		mu.Unlock()
+		return nil, fmt.Errorf("secrets detected in %s", relSlash)
+	case "skip":
+		_ = p.Store.MarkDocumentFailed(ctx, sourceID, relSlash, "", "secrets detected; file skipped")
+		mu.Lock()
+		res.Failed++
+		mu.Unlock()
+		return nil, nil
+	default:
+		return []byte(redacted), nil
+	}
 }

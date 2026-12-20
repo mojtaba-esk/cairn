@@ -4,10 +4,12 @@ GOLANGCI ?= golangci-lint
 VERSION ?= dev
 LDFLAGS := -X github.com/mojtaba-esk/cairn/internal/version.Version=$(VERSION)
 COMPOSE ?= docker compose -f deploy/docker-compose.yml
+CI_CONFIG ?= eval/ci.yaml
+EVAL_DATABASE_URL ?= postgres://cairn:cairn@localhost:5433/cairn_ci?sslmode=disable
 export PATH := $(HOME)/.local/go1.27.5/bin:$(HOME)/go/bin:$(PATH)
 export GOTOOLCHAIN := local
 
-.PHONY: build test test-integration test-e2e eval eval-live lint fmt vuln bench docs docker ci demo tidy pg-up fmt-check helm-template
+.PHONY: build test test-integration test-e2e eval eval-live lint fmt vuln bench docs docker ci demo tidy pg-up ci-reset fmt-check helm-template repro
 
 build:
 	mkdir -p bin
@@ -17,30 +19,40 @@ test:
 	$(GO) test -short -race -count=1 ./...
 
 test-integration:
-	$(GO) test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve
+	$(GO) test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp
 
 test-e2e:
 	$(GO) test -race -count=1 -tags=e2e ./e2e/...
 
 pg-up:
 	$(COMPOSE) up -d postgres
-	@for i in $$(seq 1 30); do \
-		$(COMPOSE) exec -T postgres pg_isready -U cairn -d cairn && exit 0; \
+	@ready=0; for i in $$(seq 1 30); do \
+		if $(COMPOSE) exec -T postgres pg_isready -U cairn -d cairn; then ready=1; break; fi; \
 		sleep 1; \
 	done; \
-	echo "postgres did not become ready"; exit 1
+	if [ "$$ready" != 1 ]; then echo "postgres did not become ready"; exit 1; fi
+	@$(COMPOSE) exec -T postgres psql -U cairn -d cairn -tc "SELECT 1 FROM pg_database WHERE datname='cairn_ci'" | grep -q 1 || \
+		$(COMPOSE) exec -T postgres psql -U cairn -d cairn -c "CREATE DATABASE cairn_ci OWNER cairn;"
+	@$(COMPOSE) exec -T postgres psql -U cairn -d cairn_ci -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null
 
-eval: build pg-up
+# Recreate the isolated eval database so leftover sources cannot change gate metrics.
+ci-reset: pg-up
+	@$(COMPOSE) exec -T postgres psql -U cairn -d cairn -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='cairn_ci' AND pid <> pg_backend_pid();" >/dev/null
+	@$(COMPOSE) exec -T postgres psql -U cairn -d cairn -c "DROP DATABASE IF EXISTS cairn_ci;"
+	@$(COMPOSE) exec -T postgres psql -U cairn -d cairn -c "CREATE DATABASE cairn_ci OWNER cairn;"
+	@$(COMPOSE) exec -T postgres psql -U cairn -d cairn_ci -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null
+
+eval: build ci-reset
 	mkdir -p eval/runs eval/cassettes
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) migrate up
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) eval run -f eval/set.yaml --mode live -o eval/runs/live.json
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) eval run -f eval/set.yaml --mode replay -o eval/runs/latest.json
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) migrate up
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) eval run -f eval/set.yaml --mode live -o eval/runs/live.json
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) eval run -f eval/set.yaml --mode replay -o eval/runs/latest.json
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
 
-eval-live: build pg-up
+eval-live: build ci-reset
 	mkdir -p eval/runs
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) migrate up
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) eval run -f eval/set.yaml --mode live -o eval/runs/live.json
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) migrate up
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) eval run -f eval/set.yaml --mode live -o eval/runs/live.json
 
 lint:
 	$(GOLANGCI) run ./...
@@ -55,13 +67,16 @@ fmt-check:
 vuln:
 	govulncheck ./...
 
+repro:
+	sh scripts/repro-build.sh
+
 bench:
 	$(GO) test -bench=. -benchmem -count=1 ./internal/chunk ./internal/retrieve ./internal/eval | tee bench.txt
 
 docs:
 	@echo "Docs source is in docs/. Starlight site lives in docs/site when Node is available."
 	@test -d docs
-	@if [ -f docs/site/package.json ]; then cd docs/site && npm ci && npm run build; fi
+	@if [ -f docs/site/package.json ]; then sh scripts/docs-sync.sh && cd docs/site && npm ci && npm run build; fi
 
 docker:
 	docker build -t cairn:dev -f deploy/Dockerfile .
@@ -71,9 +86,9 @@ helm-template:
 
 ci: fmt-check lint test test-integration test-e2e eval vuln
 
-demo: build pg-up
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) migrate up
-	CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable $(BIN) demo
+demo: build ci-reset
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) migrate up
+	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) demo
 
 tidy:
 	$(GO) mod tidy

@@ -162,6 +162,34 @@ func Diversify(hits []store.Chunk, capPerDoc int) []store.Chunk {
 	return out
 }
 
+// ExpandParents replaces each hit's text with the rest of its document, keeping the original citation span.
+func ExpandParents(ctx context.Context, st *store.Store, hits []store.Chunk) ([]store.Chunk, error) {
+	out := make([]store.Chunk, 0, len(hits))
+	for _, h := range hits {
+		sibs, err := st.ListChunksByDocument(ctx, h.DocumentID)
+		if err != nil {
+			return nil, err
+		}
+		if len(sibs) <= 1 {
+			out = append(out, h)
+			continue
+		}
+		var b strings.Builder
+		tokens := 0
+		for _, s := range sibs {
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(s.Text)
+			tokens += s.TokenCount
+		}
+		h.Text = b.String()
+		h.TokenCount = tokens
+		out = append(out, h)
+	}
+	return out, nil
+}
+
 // Pack keeps hits until the token budget is exhausted.
 func Pack(hits []store.Chunk, budget int, counter token.Counter) []store.Chunk {
 	if budget <= 0 {
