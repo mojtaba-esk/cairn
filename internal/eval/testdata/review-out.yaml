@@ -1,0 +1,19 @@
+version: 1
+name: review-fixture
+cases:
+  - id: keep
+    question: "Keep this?"
+    answerable: true
+    reviewed: true
+    reviewer: alex
+  - id: drop
+    question: "Drop this?"
+    answerable: true
+    reviewed: false
+    reviewer: alex
+    tags: [rejected]
+  - id: edit
+    question: "How do I fail over?"
+    answerable: true
+    reviewed: true
+    reviewer: alex

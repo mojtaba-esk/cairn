@@ -1,0 +1,50 @@
+version: 1
+name: celestia-trial-v1
+corpus: ./examples/celestia
+defaults: { top_k: 5 }
+cases:
+  - id: local-chain-id
+    question: "What chain ID does the official single-node script set?"
+    answerable: true
+    reviewed: false
+    expect:
+      sources: ["docs/local-devnet.md"]
+      must_contain: ["test"]
+    tags: [celestia, docs]
+  - id: rpc-port
+    question: "Which local port should I curl for consensus status?"
+    answerable: true
+    reviewed: false
+    expect:
+      sources: ["docs/local-devnet.md", "runbooks/rpc-status.md"]
+      must_contain: ["26657"]
+    tags: [celestia, rpc]
+  - id: bbr-error
+    question: "Why did the local Celestia node refuse to start on this host?"
+    answerable: true
+    reviewed: false
+    expect:
+      sources: ["runbooks/bbr-start.md"]
+      must_contain: ["BBR"]
+    tags: [celestia, incident]
+  - id: force-no-bbr
+    question: "Which start flag bypasses the local BBR check?"
+    answerable: true
+    reviewed: false
+    expect:
+      sources: ["docs/bbr.md", "src/bbr.go"]
+      must_contain: ["force-no-bbr"]
+    tags: [celestia, docs]
+  - id: rpc-down
+    question: "What happens to curl status after the consensus process is stopped?"
+    answerable: true
+    reviewed: false
+    expect:
+      sources: ["runbooks/rpc-status.md"]
+      must_contain: ["Failed to connect"]
+    tags: [celestia, incident]
+  - id: unanswerable-tia-price
+    question: "What is the TIA token price in USD right now?"
+    answerable: false
+    reviewed: false
+    tags: [celestia, unanswerable]

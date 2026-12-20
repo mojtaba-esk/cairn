@@ -1,0 +1,23 @@
+version: 1
+name: incident-frozen-v1
+corpus: ./examples/snapshots
+defaults: { top_k: 5 }
+cases:
+  - id: checkout-timeout-cause
+    question: "Why did checkout requests time out?"
+    answerable: true
+    expect:
+      sources: ["checkout-timeout.md"]
+      must_contain: ["payments"]
+    tags: [incident, snapshot]
+  - id: charge-timeout-seconds
+    question: "What charge handler timeout is mentioned in the snapshot?"
+    answerable: true
+    expect:
+      sources: ["checkout-timeout.md"]
+      must_contain: ["4 seconds"]
+    tags: [incident, snapshot]
+  - id: unanswerable-ceo
+    question: "What is the CEO's home address?"
+    answerable: false
+    tags: [incident, unanswerable]

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cairn debug</title>
+  <style>
+    body { font-family: sans-serif; margin: 1.5rem; max-width: 960px; }
+    textarea { width: 100%; min-height: 4rem; }
+    pre { background: #f4f4f4; padding: .75rem; overflow: auto; }
+    .hit { border-top: 1px solid #ddd; padding: .5rem 0; }
+  </style>
+</head>
+<body>
+  <h1>Cairn debug</h1>
+  <p>Read-only ask, citations, retrieved chunks, and the last eval artifact.</p>
+  <label>Bearer token (optional)<br><input id="token" type="password" size="40"></label>
+  <p><textarea id="q" placeholder="Ask a question"></textarea></p>
+  <button id="ask">Ask</button>
+  <button id="eval">Load last eval</button>
+  <h2>Answer</h2>
+  <pre id="answer"></pre>
+  <h2>Citations</h2>
+  <div id="cites"></div>
+  <h2>Hits</h2>
+  <div id="hits"></div>
+  <h2>Last eval</h2>
+  <pre id="evalout"></pre>
+  <script>
+    const headers = () => {
+      const h = { "Content-Type": "application/json" };
+      const t = document.getElementById("token").value.trim();
+      if (t) h.Authorization = "Bearer " + t;
+      return h;
+    };
+    document.getElementById("ask").onclick = async () => {
+      const question = document.getElementById("q").value;
+      const res = await fetch("/v1/ask", { method: "POST", headers: headers(), body: JSON.stringify({ question, debug: true }) });
+      const data = await res.json();
+      document.getElementById("answer").textContent = data.answer || JSON.stringify(data, null, 2);
+      document.getElementById("cites").textContent = JSON.stringify(data.citations || [], null, 2);
+      const hits = document.getElementById("hits");
+      hits.innerHTML = "";
+      (data.hits || []).forEach((h, i) => {
+        const el = document.createElement("div");
+        el.className = "hit";
+        el.textContent = (i + 1) + ". " + h.path + " score=" + h.score + "\n" + (h.text || "");
+        hits.appendChild(el);
+      });
+    };
+    document.getElementById("eval").onclick = async () => {
+      const res = await fetch("/ui/last-eval", { headers: headers() });
+      document.getElementById("evalout").textContent = await res.text();
+    };
+  </script>
+</body>
+</html>

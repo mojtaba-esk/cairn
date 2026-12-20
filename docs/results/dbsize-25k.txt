@@ -1,0 +1,10 @@
+ chunks 
+--------
+  25000
+(1 row)
+
+ chunks_total | db_total 
+--------------+----------
+ 103 MB       | 114 MB
+(1 row)
+

@@ -1,0 +1,12 @@
+# Fake-provider config for CI and `make eval`. Keeps a developer cairn.yaml from changing the gate.
+database:
+  url: postgres://cairn:cairn@localhost:5433/cairn_ci?sslmode=disable
+embed:
+  provider: fake
+  model: fake-embed
+  dim: 384
+chat:
+  provider: fake
+  model: fake-chat
+eval:
+  cassette_dir: eval/cassettes

@@ -1,5 +1,13 @@
 # Contributing
 
+## First change in 15 minutes
+
+1. Install Go 1.27+ and Docker.
+2. `docker compose -f deploy/docker-compose.yml up -d postgres`
+3. `make test`
+4. Pick an item from [docs/good-first-issues.md](docs/good-first-issues.md).
+5. Add a test with the change and run `make test` again.
+
 ## Setup
 
 1. Install Go 1.27 or newer.

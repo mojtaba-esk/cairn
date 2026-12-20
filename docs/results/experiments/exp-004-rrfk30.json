@@ -1,0 +1,2571 @@
+{
+  "version": 1,
+  "dataset": "runbooks-v1",
+  "fingerprint": {
+    "chat_model": "fake-chat",
+    "chunk_max": "256",
+    "embed": "fake|fake-embed|384",
+    "prompt_version": "v1",
+    "rrf_k": "30",
+    "top_k": "5"
+  },
+  "metrics": {
+    "abstention_accuracy": 1,
+    "citation_correctness": 0.9761904761904762,
+    "citation_presence": 1,
+    "citation_validity": 1,
+    "hit_at_5": 1,
+    "hit_at_k": 1,
+    "latency_p50_ms": 0,
+    "latency_p95_ms": 1,
+    "mrr": 0.9452380952380953,
+    "must_contain": 0.9285714285714286,
+    "must_not_contain": 1,
+    "ndcg_at_5": 0.9595150772424903,
+    "ndcg_at_k": 0.9595150772424903,
+    "recall_at_5": 1,
+    "recall_at_k": 1
+  },
+  "cases": [
+    {
+      "id": "payments-db-failover",
+      "question": "How do I fail over the payments database?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Failover\n\nTo fail over the payments database:\n\n1. Fence writes on `pay-db-1.internal` by enabling read-only mode.\n2. Confirm the replica has caught up.\n3. Run `pg_promote` on `pay-db-2.internal` to promote the replica.\n4. Point the payments API at the new primary.\n5. Open an incident and page the database owner.\n\nDo not delete the database during failover. [1]",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.0625
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05733005733005733
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "restore",
+          "score": 0.05572755417956656
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.054212454212454214
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "76d641af-e5af-4815-8b3f-48d1f4cf8528",
+          "path": "payments-db.md",
+          "heading": [
+            "Payments database",
+            "Failover"
+          ],
+          "lines": [
+            9,
+            20
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 2,
+      "pass": true
+    },
+    {
+      "id": "payments-db-health",
+      "question": "How do I check payments database replication lag?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Health\n\nCheck replication lag with `SELECT pg_last_wal_replay_lsn()`. Alert if lag exceeds 30 seconds. [1]",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "health",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "consumer-lag",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05634920634920634
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "03b38fc9-61fc-48f1-a3f9-f247ba3daa61",
+          "path": "payments-db.md",
+          "heading": [
+            "Payments database",
+            "Health"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "payments-db-restore",
+      "question": "How do I restore the payments database from backup?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Restore\n\nRestore from the nightly base backup plus WAL archive in `s3://cairn-pay-wal`. [1]",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "restore",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.0625
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "emergency",
+          "score": 0.054887218045112776
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.054411764705882354
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "e48e8af5-1d65-4d59-a1eb-fa60166cf62a",
+          "path": "payments-db.md",
+          "heading": [
+            "Payments database",
+            "Restore"
+          ],
+          "lines": [
+            21,
+            24
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "payments-db-promote",
+      "question": "Which command promotes the payments replica pay-db-2?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Failover\n\nTo fail over the payments database:\n\n1. Fence writes on `pay-db-1.internal` by enabling read-only mode.\n2. Confirm the replica has caught up.\n3. Run `pg_promote` on `pay-db-2.internal` to promote the replica.\n4. Point the payments API at the new primary.\n5. Open an incident and page the database owner.\n\nDo not delete the database during failover. [2]",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05887445887445887
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.05733005733005733
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "consumer-lag",
+          "score": 0.054212454212454214
+        }
+      ],
+      "citations": [
+        {
+          "n": 2,
+          "chunk_id": "76d641af-e5af-4815-8b3f-48d1f4cf8528",
+          "path": "payments-db.md",
+          "heading": [
+            "Payments database",
+            "Failover"
+          ],
+          "lines": [
+            9,
+            20
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 0.5,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 0.6309297535714574,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "payments-api-rollback",
+      "question": "How do I roll back the payments API canary?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Rollback\n\nIf canary error rate exceeds 2%, roll back to the previous ReplicaSet and disable the new feature flag `payments.v2`. [1]",
+      "hits": [
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "deploy",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.058823529411764705
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.05714285714285714
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "26dc2d99-68ae-4aa3-b831-1826ee70b181",
+          "path": "payments-api.md",
+          "heading": [
+            "Payments API",
+            "Rollback"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "payments-api-timeout",
+      "question": "What is the payments charge handler timeout?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Timeouts\n\nThe charge handler timeout is 4 seconds. Downstream database timeout is 2 seconds. [1]",
+      "hits": [
+        {
+          "path": "payments-api.md",
+          "anchor": "timeouts",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.0625
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05714285714285714
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.05555555555555555
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "8b7b37ad-1576-4171-8079-45fb6e92dd7c",
+          "path": "payments-api.md",
+          "heading": [
+            "Payments API",
+            "Timeouts"
+          ],
+          "lines": [
+            13,
+            16
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "payments-api-deploy",
+      "question": "How is the payments API deployed?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Timeouts\n\nThe charge handler timeout is 4 seconds. Downstream database timeout is 2 seconds. [3]",
+      "hits": [
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "timeouts",
+          "score": 0.059027777777777776
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.05887445887445887
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "deploy",
+          "score": 0.05827702702702703
+        }
+      ],
+      "citations": [
+        {
+          "n": 3,
+          "chunk_id": "8b7b37ad-1576-4171-8079-45fb6e92dd7c",
+          "path": "payments-api.md",
+          "heading": [
+            "Payments API",
+            "Timeouts"
+          ],
+          "lines": [
+            13,
+            16
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 0,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 0.2,
+        "must_contain": 0,
+        "must_not_contain": 1,
+        "ndcg_at_k": 0.38685280723454163,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "checkout-stuck-carts",
+      "question": "What should I inspect if checkout carts stay pending_payment?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Stuck carts\n\nIf carts stay in `pending_payment`, inspect the payments webhook queue `checkout.webhooks`. [1]",
+      "hits": [
+        {
+          "path": "checkout.md",
+          "anchor": "stuck-carts",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "checkout.md",
+          "anchor": "checkout",
+          "score": 0.0625
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "emergency",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "checkout.md",
+          "anchor": "inventory-lock",
+          "score": 0.05714285714285714
+        },
+        {
+          "path": "billing-jobs.md",
+          "anchor": "duplicate-invoices",
+          "score": 0.053558844256518676
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "a0940fd3-9a2c-48ac-855a-02aff4c8b4ac",
+          "path": "checkout.md",
+          "heading": [
+            "Checkout",
+            "Stuck carts"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "checkout-inventory-lock",
+      "question": "How do I release a stuck inventory lock?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Inventory lock\n\nRelease a stuck inventory lock with `inventory unlock --cart`. Do not delete the cart row. [1]",
+      "hits": [
+        {
+          "path": "checkout.md",
+          "anchor": "inventory-lock",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "checkout.md",
+          "anchor": "stuck-carts",
+          "score": 0.06066176470588235
+        },
+        {
+          "path": "checkout.md",
+          "anchor": "checkout",
+          "score": 0.05733005733005733
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.03125
+        },
+        {
+          "path": "billing-jobs.md",
+          "anchor": "missed-run",
+          "score": 0.030303030303030304
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "dcf07803-83f8-44fd-80eb-4a64c59c50f9",
+          "path": "checkout.md",
+          "heading": [
+            "Checkout",
+            "Inventory lock"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "redis-flush",
+      "question": "How do I flush a Redis session prefix in production?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Flush\n\nNever `FLUSHALL` in production. Flush a single prefix with `SCAN` plus `UNLINK`. [1]",
+      "hits": [
+        {
+          "path": "redis-cache.md",
+          "anchor": "flush",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "redis-cache.md",
+          "anchor": "redis-cache",
+          "score": 0.0625
+        },
+        {
+          "path": "redis-cache.md",
+          "anchor": "eviction",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev2",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "6ce0a9d0-7f5e-4172-9614-8eacea42a239",
+          "path": "redis-cache.md",
+          "heading": [
+            "Redis cache",
+            "Flush"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "redis-eviction",
+      "question": "What should I check if Redis evicted_keys spikes?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Eviction\n\nIf `evicted_keys` spikes, raise `maxmemory` only after confirming the working set. [1]",
+      "hits": [
+        {
+          "path": "redis-cache.md",
+          "anchor": "eviction",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "redis-cache.md",
+          "anchor": "redis-cache",
+          "score": 0.0625
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "health",
+          "score": 0.05887445887445887
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "clock-skew",
+          "score": 0.05808080808080808
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "stale-results",
+          "score": 0.05634920634920634
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "96d7a89b-b853-4af9-a61c-461d848fd6ae",
+          "path": "redis-cache.md",
+          "heading": [
+            "Redis cache",
+            "Eviction"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "kafka-lag",
+      "question": "What do I do if Kafka payments consumer lag exceeds 100000?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Consumer lag\n\nIf consumer lag exceeds 100000, scale the `payments-consumer` group and check poison messages on the DLQ `payments.events.dlq`. [1]",
+      "hits": [
+        {
+          "path": "kafka.md",
+          "anchor": "consumer-lag",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "health",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "kafka",
+          "score": 0.06066176470588235
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.05634920634920634
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05634920634920634
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "7398a4ea-cdfc-4895-80fc-6b67ceda407e",
+          "path": "kafka.md",
+          "heading": [
+            "Kafka",
+            "Consumer lag"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "kafka-disk",
+      "question": "What is the Kafka broker disk alert threshold?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Broker disk\n\nIf broker disk is above 85%, increase retention only after capacity review. Do not delete topics. [1]",
+      "hits": [
+        {
+          "path": "kafka.md",
+          "anchor": "broker-disk",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "kafka",
+          "score": 0.06066176470588235
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "postgres-disk",
+          "score": 0.06066176470588235
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "disk-full",
+          "score": 0.05634920634920634
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "95c3f34e-ec5f-46fc-889d-409e8eb77095",
+          "path": "kafka.md",
+          "heading": [
+            "Kafka",
+            "Broker disk"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "auth-clock-skew",
+      "question": "Why would auth tokens fail with nbf errors?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Clock skew\n\nIf tokens fail with `nbf`, check NTP on the auth pods. Allowed skew is 30 seconds. [1]",
+      "hits": [
+        {
+          "path": "auth-service.md",
+          "anchor": "clock-skew",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "auth-service",
+          "score": 0.0625
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "deploy",
+          "score": 0.05887445887445887
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev2",
+          "score": 0.05718954248366013
+        },
+        {
+          "path": "html-status.html",
+          "anchor": "",
+          "score": 0.054887218045112776
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "51090a5f-0106-49c2-b87d-caf882bd561c",
+          "path": "auth-service.md",
+          "heading": [
+            "Auth service",
+            "Clock skew"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "auth-key-rotation",
+      "question": "How do I rotate auth signing keys?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Key rotation\n\nRotate signing keys by publishing the new JWK, waiting 15 minutes, then retiring the old key. [1]",
+      "hits": [
+        {
+          "path": "auth-service.md",
+          "anchor": "key-rotation",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "auth-service",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "clock-skew",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "redis-cache.md",
+          "anchor": "eviction",
+          "score": 0.029411764705882353
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "fc330c46-83a9-43bb-81d6-d25fa0f289e9",
+          "path": "auth-service.md",
+          "heading": [
+            "Auth service",
+            "Key rotation"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "cert-renew",
+      "question": "When should I renew edge certificates?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Renew\n\nRenew when remaining lifetime is under 14 days. Reload nginx with `nginx -s reload` after install. [1]",
+      "hits": [
+        {
+          "path": "cert-rotation.md",
+          "anchor": "renew",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "certificate-rotation",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "emergency",
+          "score": 0.05808080808080808
+        },
+        {
+          "path": "notes.txt",
+          "anchor": "",
+          "score": 0.03125
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "kafka",
+          "score": 0.029411764705882353
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "a0a8a826-7851-4d71-97c1-800d3a410bc9",
+          "path": "cert-rotation.md",
+          "heading": [
+            "Certificate rotation",
+            "Renew"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "cert-emergency",
+      "question": "Where is the break-glass edge certificate stored?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Emergency\n\nIf a cert is revoked, install the break-glass certificate from the sealed secret `edge-breakglass`. [1]",
+      "hits": [
+        {
+          "path": "cert-rotation.md",
+          "anchor": "emergency",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "certificate-rotation",
+          "score": 0.0625
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "renew",
+          "score": 0.055944055944055944
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.029411764705882353
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "3a07f3a6-d8ac-4b87-a386-55b8c85ef1d1",
+          "path": "cert-rotation.md",
+          "heading": [
+            "Certificate rotation",
+            "Emergency"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "disk-node",
+      "question": "What do I do if a node reports disk pressure?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Node disk\n\nIf a node reports disk pressure, drain the node and expand the volume. Delete only files under `/var/log` older than 7 days. [1]",
+      "hits": [
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "postgres-disk",
+          "score": 0.0625
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "broker-disk",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "disk-full",
+          "score": 0.05798319327731093
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.05277777777777778
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "c72d517d-c819-4a43-9484-4e852c48c19d",
+          "path": "disk-full.md",
+          "heading": [
+            "Disk full",
+            "Node disk"
+          ],
+          "lines": [
+            3,
+            6
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "disk-postgres",
+      "question": "What is forbidden when the Postgres data disk is full?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Postgres disk\n\nIf Postgres data disk is full, stop noncritical vacuums, add disk, then `VACUUM`. Never delete WAL by hand. [1]",
+      "hits": [
+        {
+          "path": "disk-full.md",
+          "anchor": "postgres-disk",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.06066176470588235
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "disk-full",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "broker-disk",
+          "score": 0.05505279034690799
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev1",
+          "score": 0.054887218045112776
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "c77cbc3a-1bef-4f38-a1e1-57642482ac9c",
+          "path": "disk-full.md",
+          "heading": [
+            "Disk full",
+            "Postgres disk"
+          ],
+          "lines": [
+            7,
+            10
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "search-rebuild",
+      "question": "How do I rebuild the product search index?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Rebuild\n\nTrigger a rebuild with `searchctl reindex --alias products`. Swap the alias only after document counts match. [2]",
+      "hits": [
+        {
+          "path": "search-index.md",
+          "anchor": "search-index",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "rebuild",
+          "score": 0.0625
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "stale-results",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [
+        {
+          "n": 2,
+          "chunk_id": "f6e15818-9e78-48fc-9e3f-acd0017371f1",
+          "path": "search-index.md",
+          "heading": [
+            "Search index",
+            "Rebuild"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 0.5,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 0.6309297535714574,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "search-stale",
+      "question": "Which metric shows search indexer lag?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Stale results\n\nIf results are stale, check the indexer lag metric `search_indexer_lag_seconds`. [1]",
+      "hits": [
+        {
+          "path": "search-index.md",
+          "anchor": "stale-results",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "search-index",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "consumer-lag",
+          "score": 0.05982142857142857
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "health",
+          "score": 0.05718954248366013
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "rebuild",
+          "score": 0.055598455598455596
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "3c383071-4c92-4e88-bca0-78a958798d2c",
+          "path": "search-index.md",
+          "heading": [
+            "Search index",
+            "Stale results"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "billing-missed",
+      "question": "How do I rerun a missed billing closer?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Missed run\n\nIf the closer missed a run, execute `billing close-day --date`. Do not rerun a successful close. [1]",
+      "hits": [
+        {
+          "path": "billing-jobs.md",
+          "anchor": "missed-run",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "billing-jobs.md",
+          "anchor": "billing-jobs",
+          "score": 0.0625
+        },
+        {
+          "path": "billing-jobs.md",
+          "anchor": "duplicate-invoices",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "5e90fd59-fdc9-4b14-8320-6af7c33b7e4b",
+          "path": "billing-jobs.md",
+          "heading": [
+            "Billing jobs",
+            "Missed run"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "billing-duplicates",
+      "question": "What do I do if duplicate invoices appear?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Duplicate invoices\n\nIf duplicate invoices appear, freeze the closer and reconcile against ledger table `billing_ledger`. [1]",
+      "hits": [
+        {
+          "path": "billing-jobs.md",
+          "anchor": "duplicate-invoices",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "billing-jobs.md",
+          "anchor": "missed-run",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "emergency",
+          "score": 0.05808080808080808
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "postgres-disk",
+          "score": 0.05634920634920634
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "broker-disk",
+          "score": 0.05625
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "5bdfd925-287d-456e-ba95-7fd9e34f90bb",
+          "path": "billing-jobs.md",
+          "heading": [
+            "Billing jobs",
+            "Duplicate invoices"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "sev1-definition",
+      "question": "What counts as a SEV1 incident?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## SEV1\n\nSEV1 is a full payments outage or data loss. Page the incident commander immediately. [1]",
+      "hits": [
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev1",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev2",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "incident-severity",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "comms",
+          "score": 0.05798319327731093
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "rebuild",
+          "score": 0.054093567251461985
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "b47d02c3-31f2-4b86-a186-9fbd7547143b",
+          "path": "incident-severity.md",
+          "heading": [
+            "Incident severity",
+            "SEV1"
+          ],
+          "lines": [
+            3,
+            6
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "sev2-definition",
+      "question": "What is a SEV2 incident?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## SEV2\n\nSEV2 is a partial degradation with a workaround. Notify the owning team in the incident channel. [1]",
+      "hits": [
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev2",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev1",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "incident-severity",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "comms",
+          "score": 0.058823529411764705
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "ba44f8be-3b7e-4ec9-9d8b-3d453b004f29",
+          "path": "incident-severity.md",
+          "heading": [
+            "Incident severity",
+            "SEV2"
+          ],
+          "lines": [
+            7,
+            10
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "sev1-comms",
+      "question": "How quickly must SEV1 customer comms go out?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Comms\n\nCustomer comms for SEV1 go out within 30 minutes of declaration. [1]",
+      "hits": [
+        {
+          "path": "incident-severity.md",
+          "anchor": "comms",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev1",
+          "score": 0.06066176470588235
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "deploy",
+          "score": 0.05808080808080808
+        },
+        {
+          "path": "notes.txt",
+          "anchor": "",
+          "score": 0.03125
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.030303030303030304
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "9689951f-f61b-4277-a1bc-fb0e1e0ab9ad",
+          "path": "incident-severity.md",
+          "heading": [
+            "Incident severity",
+            "Comms"
+          ],
+          "lines": [
+            11,
+            14
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "oncall-checklist",
+      "question": "What belongs in the on-call handoff checklist?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Checklist\n\nThe outgoing on-call writes open incidents, risky deploys, and paging gaps into the handoff doc. [1]",
+      "hits": [
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "checklist",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "on-call-handoff",
+          "score": 0.0625
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "search-index",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "0cfeabc4-ad18-471d-8633-cf61b0923964",
+          "path": "oncall-handoff.md",
+          "heading": [
+            "On-call handoff",
+            "Checklist"
+          ],
+          "lines": [
+            3,
+            6
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "oncall-escalation",
+      "question": "When is the secondary on-call paged?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Escalation\n\nIf the primary does not ack a page in 5 minutes, the secondary is paged automatically. [1]",
+      "hits": [
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "on-call-handoff",
+          "score": 0.05982142857142857
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "checklist",
+          "score": 0.059714795008912656
+        },
+        {
+          "path": "notes.txt",
+          "anchor": "",
+          "score": 0.03125
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "search-index",
+          "score": 0.030303030303030304
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "b39e8a9d-2791-42dc-9bd0-2ef947826399",
+          "path": "oncall-handoff.md",
+          "heading": [
+            "On-call handoff",
+            "Escalation"
+          ],
+          "lines": [
+            7,
+            10
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "status-stale",
+      "question": "How do I republish a stale status page?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "Status\n  \n    \nStatus page\n    \nIf the status page is stale, republish with statusctl publish. [1]",
+      "hits": [
+        {
+          "path": "html-status.html",
+          "anchor": "",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "search-index.md",
+          "anchor": "stale-results",
+          "score": 0.061553030303030304
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev1",
+          "score": 0.05808080808080808
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.05798319327731093
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.0512987012987013
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "e5645ac7-783a-4737-a7ec-f667e2c684f5",
+          "path": "html-status.html",
+          "heading": [],
+          "lines": [
+            1,
+            9
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "mail-drain",
+      "question": "How do I drain the email queue?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "Queue drain\n\nTo drain the email queue, pause producers, wait for depth zero, then resume.\nThe drain command is `mailq drain --wait`. [1]",
+      "hits": [
+        {
+          "path": "notes.txt",
+          "anchor": "",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "checkout.md",
+          "anchor": "stuck-carts",
+          "score": 0.055640243902439025
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.03125
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.029411764705882353
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "a6d03ba1-d306-461c-bb49-15c52a746ea3",
+          "path": "notes.txt",
+          "heading": [],
+          "lines": [
+            1,
+            5
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "payments-primary-host",
+      "question": "What is the hostname of the payments primary?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "# Payments database\n\nThe payments primary is `pay-db-1.internal`. The replica is `pay-db-2.internal`. [1]",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.0625
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05661881977671451
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.055598455598455596
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.054804804804804805
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "e0439e8e-98e4-4cd2-b84b-c9d229c70df3",
+          "path": "payments-db.md",
+          "heading": [
+            "Payments database"
+          ],
+          "lines": [
+            1,
+            4
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "payments-replica-host",
+      "question": "What is the hostname of the payments replica?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "# Payments database\n\nThe payments primary is `pay-db-1.internal`. The replica is `pay-db-2.internal`. [1]",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05733005733005733
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.05718954248366013
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "timeouts",
+          "score": 0.054804804804804805
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "e0439e8e-98e4-4cd2-b84b-c9d229c70df3",
+          "path": "payments-db.md",
+          "heading": [
+            "Payments database"
+          ],
+          "lines": [
+            1,
+            4
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "kafka-dlq",
+      "question": "What is the payments Kafka dead letter queue name?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "# Kafka\n\nThe payments topic is `payments.events`. [2]",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.06256109481915934
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "kafka",
+          "score": 0.0608294930875576
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.06066176470588235
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "consumer-lag",
+          "score": 0.05982142857142857
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "payments-api",
+          "score": 0.05661881977671451
+        }
+      ],
+      "citations": [
+        {
+          "n": 2,
+          "chunk_id": "a8d5ba51-255d-4e52-96fa-8dcd24ab3281",
+          "path": "kafka.md",
+          "heading": [
+            "Kafka"
+          ],
+          "lines": [
+            1,
+            4
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 0.5,
+        "must_contain": 0,
+        "must_not_contain": 1,
+        "ndcg_at_k": 0.6509209298071325,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "auth-signing-key-name",
+      "question": "What is the current auth JWT signing key name?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Key rotation\n\nRotate signing keys by publishing the new JWK, waiting 15 minutes, then retiring the old key. [1]",
+      "hits": [
+        {
+          "path": "auth-service.md",
+          "anchor": "key-rotation",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "auth-service",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "clock-skew",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "fc330c46-83a9-43bb-81d6-d25fa0f289e9",
+          "path": "auth-service.md",
+          "heading": [
+            "Auth service",
+            "Key rotation"
+          ],
+          "lines": [
+            9,
+            12
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 0,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 1,
+      "pass": true
+    },
+    {
+      "id": "nginx-reload",
+      "question": "How do I reload nginx after installing a new edge certificate?",
+      "answerable": true,
+      "abstained": false,
+      "answer": "## Renew\n\nRenew when remaining lifetime is under 14 days. Reload nginx with `nginx -s reload` after install. [1]",
+      "hits": [
+        {
+          "path": "cert-rotation.md",
+          "anchor": "renew",
+          "score": 0.06451612903225806
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "emergency",
+          "score": 0.0625
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "certificate-rotation",
+          "score": 0.06060606060606061
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "key-rotation",
+          "score": 0.05555555555555555
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "rollback",
+          "score": 0.05213903743315508
+        }
+      ],
+      "citations": [
+        {
+          "n": 1,
+          "chunk_id": "a0a8a826-7851-4d71-97c1-800d3a410bc9",
+          "path": "cert-rotation.md",
+          "heading": [
+            "Certificate rotation",
+            "Renew"
+          ],
+          "lines": [
+            5,
+            8
+          ]
+        }
+      ],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "unanswerable-pricing",
+      "question": "What is our enterprise pricing?",
+      "answerable": false,
+      "abstained": true,
+      "answer": "I don't know based on the indexed sources.",
+      "hits": [
+        {
+          "path": "checkout.md",
+          "anchor": "inventory-lock",
+          "score": 0.03225806451612903
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "timeouts",
+          "score": 0.03125
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev2",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "clock-skew",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "unanswerable-vacation",
+      "question": "How many vacation days do engineers get?",
+      "answerable": false,
+      "abstained": true,
+      "answer": "I don't know based on the indexed sources.",
+      "hits": [
+        {
+          "path": "disk-full.md",
+          "anchor": "node-disk",
+          "score": 0.06350806451612903
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "renew",
+          "score": 0.05857385398981324
+        },
+        {
+          "path": "kafka.md",
+          "anchor": "broker-disk",
+          "score": 0.03125
+        },
+        {
+          "path": "auth-service.md",
+          "anchor": "key-rotation",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "certificate-rotation",
+          "score": 0.029411764705882353
+        }
+      ],
+      "citations": [],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "unanswerable-office",
+      "question": "Where is the Singapore office kitchen?",
+      "answerable": false,
+      "abstained": true,
+      "answer": "I don't know based on the indexed sources.",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.03225806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.03125
+        },
+        {
+          "path": "payments-api.md",
+          "anchor": "timeouts",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "cert-rotation.md",
+          "anchor": "emergency",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "unanswerable-salary",
+      "question": "What is the staff salary band for L5?",
+      "answerable": false,
+      "abstained": true,
+      "answer": "I don't know based on the indexed sources.",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.03225806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.03125
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev2",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "notes.txt",
+          "anchor": "",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "unanswerable-menu",
+      "question": "What is on the cafeteria lunch menu today?",
+      "answerable": false,
+      "abstained": true,
+      "answer": "I don't know based on the indexed sources.",
+      "hits": [
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.03225806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.03125
+        },
+        {
+          "path": "html-status.html",
+          "anchor": "",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "checklist",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "unanswerable-stock",
+      "question": "What is the current company stock ticker?",
+      "answerable": false,
+      "abstained": true,
+      "answer": "I don't know based on the indexed sources.",
+      "hits": [
+        {
+          "path": "payments-api.md",
+          "anchor": "timeouts",
+          "score": 0.03225806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.03125
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "notes.txt",
+          "anchor": "",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    },
+    {
+      "id": "unanswerable-wifi",
+      "question": "What is the guest wifi password in the lobby?",
+      "answerable": false,
+      "abstained": true,
+      "answer": "I don't know based on the indexed sources.",
+      "hits": [
+        {
+          "path": "payments-db.md",
+          "anchor": "failover",
+          "score": 0.03225806451612903
+        },
+        {
+          "path": "payments-db.md",
+          "anchor": "payments-database",
+          "score": 0.03125
+        },
+        {
+          "path": "oncall-handoff.md",
+          "anchor": "escalation",
+          "score": 0.030303030303030304
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev1",
+          "score": 0.029411764705882353
+        },
+        {
+          "path": "incident-severity.md",
+          "anchor": "sev2",
+          "score": 0.02857142857142857
+        }
+      ],
+      "citations": [],
+      "metrics": {
+        "abstention_accuracy": 1,
+        "citation_correctness": 1,
+        "citation_presence": 1,
+        "citation_validity": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "must_contain": 1,
+        "must_not_contain": 1,
+        "ndcg_at_k": 1,
+        "recall_at_k": 1
+      },
+      "latency_ms": 0,
+      "pass": true
+    }
+  ],
+  "created_at": "2026-12-20T18:38:20.102298007Z"
+}

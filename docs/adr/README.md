@@ -14,3 +14,4 @@ Accepted ADRs for Cairn (plan approved with defaults on 2026-12-20).
 | [0008](0008-fts-language.md) | Full-text search language | Default `simple`, configurable |
 | [0009](0009-token-counting.md) | Token counting | Documented approximation; no tokenizer dependency in v0.1 |
 | [0010](0010-git-ingest.md) | Git clone implementation | go-git v5 (pure Go; distroless has no git binary) |
+| [0011](0011-mcp-sdk.md) | MCP server SDK | official `github.com/modelcontextprotocol/go-sdk` v1.9.1 |

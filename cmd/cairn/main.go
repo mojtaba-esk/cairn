@@ -4,21 +4,28 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/mojtaba-esk/cairn/internal/api"
 	"github.com/mojtaba-esk/cairn/internal/app"
+	"github.com/mojtaba-esk/cairn/internal/cairnmcp"
+	"github.com/mojtaba-esk/cairn/internal/capture"
 	"github.com/mojtaba-esk/cairn/internal/config"
+	"github.com/mojtaba-esk/cairn/internal/doctor"
 	"github.com/mojtaba-esk/cairn/internal/eval"
 	"github.com/mojtaba-esk/cairn/internal/obs"
 	"github.com/mojtaba-esk/cairn/internal/provider"
 	"github.com/mojtaba-esk/cairn/internal/retrieve"
+	"github.com/mojtaba-esk/cairn/internal/ssrf"
 	"github.com/mojtaba-esk/cairn/internal/version"
 )
 
@@ -32,10 +39,11 @@ func main() {
 func root() *cobra.Command {
 	var cfgPath string
 	cmd := &cobra.Command{
-		Use:           "cairn",
-		Short:         "Self-hosted RAG server with a built-in eval gate",
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Use:              "cairn",
+		Short:            "Self-hosted RAG server with a built-in eval gate",
+		SilenceUsage:     true,
+		SilenceErrors:    true,
+		TraverseChildren: true,
 	}
 	cmd.PersistentFlags().StringVarP(&cfgPath, "config", "c", "cairn.yaml", "config file")
 
@@ -46,13 +54,7 @@ func root() *cobra.Command {
 			fmt.Println(version.Version)
 		},
 	})
-	cmd.AddCommand(&cobra.Command{
-		Use:   "init",
-		Short: "Write a starter cairn.yaml",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return config.WriteStarter(cfgPath)
-		},
-	})
+	cmd.AddCommand(initCmd(&cfgPath))
 	cmd.AddCommand(migrateCmd(&cfgPath))
 	cmd.AddCommand(serveCmd(&cfgPath))
 	cmd.AddCommand(ingestCmd(&cfgPath))
@@ -60,7 +62,171 @@ func root() *cobra.Command {
 	cmd.AddCommand(reindexCmd(&cfgPath))
 	cmd.AddCommand(evalCmd(&cfgPath))
 	cmd.AddCommand(demoCmd(&cfgPath))
+	cmd.AddCommand(doctorCmd(&cfgPath))
+	cmd.AddCommand(captureCmd(&cfgPath))
+	cmd.AddCommand(mcpCmd(&cfgPath))
+	cmd.AddCommand(auditCmd(&cfgPath))
 	return cmd
+}
+
+func mcpCmd(cfgPath *string) *cobra.Command {
+	var httpAddr string
+	cmd := &cobra.Command{
+		Use:   "mcp",
+		Short: "Run a read-only MCP server over stdio or Streamable HTTP",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			a, cfg, err := loadApp(ctx, *cfgPath, true)
+			if err != nil {
+				return err
+			}
+			defer a.Close()
+			if httpAddr == "" {
+				return cairnmcp.New(a).RunStdio(ctx)
+			}
+			mux := http.NewServeMux()
+			apiSrv := api.New(a, obs.Logger(true, cfg.Obs.Level), obs.NewMetrics(nil))
+			mux.Handle("/mcp", apiSrv.Handler())
+			mux.Handle("/mcp/", apiSrv.Handler())
+			mux.Handle("/healthz", apiSrv.Handler())
+			hs := &http.Server{
+				Addr:         httpAddr,
+				Handler:      mux,
+				ReadTimeout:  cfg.Server.ReadTimeout,
+				WriteTimeout: cfg.Server.WriteTimeout,
+				IdleTimeout:  cfg.Server.IdleTimeout,
+			}
+			return hs.ListenAndServe()
+		},
+	}
+	cmd.Flags().StringVar(&httpAddr, "http", "", "serve Streamable HTTP on this address instead of stdio")
+	return cmd
+}
+
+func doctorCmd(cfgPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "doctor",
+		Short: "Check config, Postgres, providers, and embedding dimension",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load(*cfgPath)
+			if err != nil {
+				return err
+			}
+			rep := doctor.Run(cmd.Context(), cfg)
+			fmt.Print(doctor.Format(rep))
+			if rep.Failed() {
+				return fmt.Errorf("doctor found problems")
+			}
+			return nil
+		},
+	}
+}
+
+func captureCmd(cfgPath *string) *cobra.Command {
+	var req capture.Request
+	var out, sidecar string
+	var ingest bool
+	var since, until string
+	cmd := &cobra.Command{
+		Use:   "capture",
+		Short: "Write a bounded, redacted incident snapshot",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if out == "" {
+				return fmt.Errorf("capture requires --out")
+			}
+			var err error
+			if since != "" {
+				req.Since, err = time.Parse(time.RFC3339, since)
+				if err != nil {
+					return fmt.Errorf("parse --since: %w", err)
+				}
+			}
+			if until != "" {
+				req.Until, err = time.Parse(time.RFC3339, until)
+				if err != nil {
+					return fmt.Errorf("parse --until: %w", err)
+				}
+			}
+			col := capture.Collector{Guard: ssrf.Guard{}}
+			lines, metrics, err := col.Collect(cmd.Context(), req)
+			if err != nil {
+				return err
+			}
+			snap, err := capture.Build(capture.BuildOptions{
+				Meta: capture.Meta{
+					System:     req.System,
+					Version:    req.Version,
+					WindowFrom: req.Since,
+					WindowTo:   req.Until,
+					Symptom:    req.Symptom,
+					Resolution: req.Resolution,
+					Severity:   req.Severity,
+					Tool:       "cairn " + version.Version,
+					CapturedAt: time.Now().UTC(),
+				},
+				Lines:       lines,
+				Metrics:     metrics,
+				ConfigDiffs: req.ConfigDiffs,
+				MaxBytes:    req.MaxBytes,
+			})
+			if err != nil {
+				return err
+			}
+			if err := capture.WriteFiles(out, sidecar, snap); err != nil {
+				return err
+			}
+			fmt.Printf("wrote %s (%d bytes, redactions=%d)\n", out, snap.Bytes, snap.Redactions.Total())
+			if !ingest {
+				return nil
+			}
+			a, _, err := loadApp(cmd.Context(), *cfgPath, false)
+			if err != nil {
+				return err
+			}
+			defer a.Close()
+			res, err := a.IngestPath(cmd.Context(), filepathDir(out))
+			if err != nil {
+				return err
+			}
+			fmt.Printf("ingested indexed=%d skipped=%d failed=%d\n", res.Indexed, res.Skipped, res.Failed)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&out, "out", "", "snapshot markdown path")
+	cmd.Flags().StringVar(&sidecar, "json", "", "optional JSON sidecar path")
+	cmd.Flags().BoolVar(&ingest, "ingest", false, "ingest the snapshot directory after writing")
+	cmd.Flags().StringVar(&req.System, "system", "unknown", "system name")
+	cmd.Flags().StringVar(&req.Version, "system-version", "", "system version")
+	cmd.Flags().StringVar(&req.Symptom, "symptom", "", "operator symptom")
+	cmd.Flags().StringVar(&req.Resolution, "resolution", "", "resolution notes")
+	cmd.Flags().StringVar(&req.Severity, "severity", "", "severity")
+	cmd.Flags().StringVar(&since, "since", "", "window start RFC3339")
+	cmd.Flags().StringVar(&until, "until", "", "window end RFC3339")
+	cmd.Flags().IntVar(&req.MaxBytes, "max-bytes", 256<<10, "snapshot size budget")
+	cmd.Flags().StringSliceVar(&req.LogFiles, "log-file", nil, "plain log file")
+	cmd.Flags().StringVar(&req.ComposeFile, "compose", "", "docker compose file")
+	cmd.Flags().StringVar(&req.ComposeProject, "compose-project", "", "docker compose project name")
+	cmd.Flags().StringSliceVar(&req.ComposeSvcs, "compose-service", nil, "compose service filter")
+	cmd.Flags().StringVar(&req.KubeNS, "kube-namespace", "", "kubernetes namespace")
+	cmd.Flags().StringVar(&req.KubeSelector, "kube-selector", "", "pod label selector")
+	cmd.Flags().StringVar(&req.Kubeconfig, "kubeconfig", "", "kubeconfig path")
+	cmd.Flags().StringSliceVar(&req.JournalUnits, "journal-unit", nil, "journalctl unit")
+	cmd.Flags().StringVar(&req.PromURL, "prom-url", "", "Prometheus base URL")
+	cmd.Flags().StringSliceVar(&req.PromQueries, "prom-query", nil, "PromQL instant query")
+	cmd.Flags().StringSliceVar(&req.ConfigDiffs, "config-diff", nil, "config diff text")
+	return cmd
+}
+
+func filepathDir(p string) string {
+	for i := len(p) - 1; i >= 0; i-- {
+		if p[i] == '/' {
+			if i == 0 {
+				return "/"
+			}
+			return p[:i]
+		}
+	}
+	return "."
 }
 
 func loadApp(ctx context.Context, cfgPath string, serverLog bool) (*app.App, config.Config, error) {
@@ -182,10 +348,51 @@ func serveCmd(cfgPath *string) *cobra.Command {
 				WriteTimeout: cfg.Server.WriteTimeout,
 				IdleTimeout:  cfg.Server.IdleTimeout,
 			}
+			if err := a.Store.InterruptRunning(ctx); err != nil {
+				return err
+			}
 			log.Info("listening", "addr", cfg.Server.Addr)
-			return hs.ListenAndServe()
+			errCh := make(chan error, 1)
+			go func() {
+				errCh <- hs.ListenAndServe()
+			}()
+			sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			select {
+			case err := <-errCh:
+				if errors.Is(err, http.ErrServerClosed) {
+					return nil
+				}
+				return err
+			case <-sigCtx.Done():
+				shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				log.Info("shutting down")
+				return hs.Shutdown(shutCtx)
+			}
 		},
 	}
+}
+
+func initCmd(cfgPath *string) *cobra.Command {
+	var provider string
+	var force, nonInteractive bool
+	cmd := &cobra.Command{
+		Use:   "init",
+		Short: "Write a starter cairn.yaml",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return config.Init(config.InitOptions{
+				Path:           *cfgPath,
+				Provider:       provider,
+				Force:          force,
+				NonInteractive: nonInteractive || provider != "",
+			})
+		},
+	}
+	cmd.Flags().StringVar(&provider, "provider", "", "fake, ollama, openai, or anthropic")
+	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing config")
+	cmd.Flags().BoolVar(&nonInteractive, "non-interactive", false, "do not prompt")
+	return cmd
 }
 
 func ingestCmd(cfgPath *string) *cobra.Command {
@@ -200,20 +407,23 @@ func ingestCmd(cfgPath *string) *cobra.Command {
 				return err
 			}
 			defer a.Close()
+			if err := a.Store.InterruptRunning(ctx); err != nil {
+				return err
+			}
 			target := args[0]
 			if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
 				res, err := a.Ingest.IngestGit(ctx, target)
 				if err != nil {
 					return err
 				}
-				fmt.Printf("indexed=%d skipped=%d failed=%d deleted=%d\n", res.Indexed, res.Skipped, res.Failed, res.Deleted)
+				fmt.Printf("indexed=%d skipped=%d failed=%d deleted=%d ignored=%d binary=%d formats=%v\n", res.Indexed, res.Skipped, res.Failed, res.Deleted, res.Ignored, res.Binary, res.ByExt)
 				return nil
 			}
 			res, err := a.IngestPath(ctx, target)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("indexed=%d skipped=%d failed=%d deleted=%d\n", res.Indexed, res.Skipped, res.Failed, res.Deleted)
+			fmt.Printf("indexed=%d skipped=%d failed=%d deleted=%d ignored=%d binary=%d formats=%v\n", res.Indexed, res.Skipped, res.Failed, res.Deleted, res.Ignored, res.Binary, res.ByExt)
 			return nil
 		},
 	}
@@ -263,126 +473,35 @@ func reindexCmd(cfgPath *string) *cobra.Command {
 				return err
 			}
 			defer a.Close()
-			return a.Reindex(ctx)
+			if err := a.Reindex(ctx); err != nil {
+				return err
+			}
+			return a.Store.Audit(ctx, "cli", "reindex", "chunks")
 		},
 	}
 }
 
-func evalCmd(cfgPath *string) *cobra.Command {
-	cmd := &cobra.Command{Use: "eval", Short: "Run and gate retrieval evals"}
-	var setFile, out, mode, gateCfg, format string
-	run := &cobra.Command{
-		Use:   "run",
-		Short: "Run a golden set",
+func auditCmd(cfgPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "audit",
+		Short: "Print recent ingest and admin audit events (no document contents)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			a, cfg, err := loadApp(ctx, *cfgPath, false)
+			a, _, err := loadApp(ctx, *cfgPath, false)
 			if err != nil {
 				return err
 			}
 			defer a.Close()
-			ds, err := eval.LoadDataset(setFile)
+			events, err := a.Store.ListAudit(ctx, 50)
 			if err != nil {
 				return err
 			}
-			if mode == "replay" || mode == "live" {
-				rec := provider.Recorder{
-					Dir:      cfg.Eval.CassetteDir,
-					Embedder: a.Embed,
-					Chatter:  a.Chat,
-					Live:     mode == "live",
-					Replay:   mode == "replay",
-				}
-				a.Embed = rec
-				a.Chat = rec
-				a.Ingest.Embed = rec
-			}
-			if ds.Corpus != "" {
-				if _, err := a.IngestPath(ctx, ds.Corpus); err != nil {
-					return err
-				}
-			}
-			result, err := eval.Runner{App: a}.Execute(ctx, ds)
-			if err != nil {
-				return err
-			}
-			if out == "" {
-				out = "run.json"
-			}
-			if err := eval.WriteRun(out, result); err != nil {
-				return err
-			}
-			fmt.Printf("wrote %s metrics=%v\n", out, result.Metrics)
-			return nil
-		},
-	}
-	run.Flags().StringVarP(&setFile, "file", "f", "eval/set.yaml", "golden set")
-	run.Flags().StringVarP(&out, "out", "o", "run.json", "output artifact")
-	run.Flags().StringVar(&mode, "mode", "live", "live or replay")
-
-	diff := &cobra.Command{
-		Use:   "diff [base] [head]",
-		Args:  cobra.ExactArgs(2),
-		Short: "Diff two run artifacts",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			base, err := eval.ReadRun(args[0])
-			if err != nil {
-				return err
-			}
-			head, err := eval.ReadRun(args[1])
-			if err != nil {
-				return err
-			}
-			fmt.Print(eval.Diff(base, head))
-			return nil
-		},
-	}
-
-	gate := &cobra.Command{
-		Use:   "gate [run.json]",
-		Args:  cobra.ExactArgs(1),
-		Short: "Apply the eval gate",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			run, err := eval.ReadRun(args[0])
-			if err != nil {
-				return err
-			}
-			cfg, err := eval.LoadGate(gateCfg)
-			if err != nil {
-				return err
-			}
-			code, report := eval.Evaluate(run, cfg, nil)
-			fmt.Print(report)
-			if code != eval.ExitPass {
-				os.Exit(code)
+			for _, e := range events {
+				fmt.Printf("%s actor=%s action=%s target=%s\n", e.At.UTC().Format(time.RFC3339), e.Actor, e.Action, e.Target)
 			}
 			return nil
 		},
 	}
-	gate.Flags().StringVar(&gateCfg, "config", "eval/cairn.eval.yaml", "gate config")
-
-	export := &cobra.Command{
-		Use:   "export",
-		Short: "Export a Ragas-compatible JSONL dataset",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ds, err := eval.LoadDataset(setFile)
-			if err != nil {
-				return err
-			}
-			for _, c := range ds.Cases {
-				row := map[string]any{"question": c.Question, "ground_truth": strings.Join(c.Expect.MustContain, " ")}
-				b, _ := json.Marshal(row)
-				fmt.Println(string(b))
-			}
-			_ = format
-			return nil
-		},
-	}
-	export.Flags().StringVarP(&setFile, "file", "f", "eval/set.yaml", "golden set")
-	export.Flags().StringVar(&format, "format", "ragas-jsonl", "export format")
-
-	cmd.AddCommand(run, diff, gate, export)
-	return cmd
 }
 
 func demoCmd(cfgPath *string) *cobra.Command {

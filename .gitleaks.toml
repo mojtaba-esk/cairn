@@ -1,0 +1,12 @@
+title = "cairn"
+
+[allowlist]
+description = "Example Compose and CI database passwords are not production secrets"
+paths = [
+  '''deploy/docker-compose.yml''',
+  '''eval/ci.yaml''',
+  '''docs/.*''',
+]
+regexes = [
+  '''postgres://cairn:cairn@''',
+]
