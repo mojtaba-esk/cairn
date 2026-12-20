@@ -1,0 +1,5 @@
+PASS: must_contain=0.929
+PASS: hit_at_5=1.000
+PASS: mrr=0.945
+PASS: citation_validity=1.000
+PASS: abstention_accuracy=1.000

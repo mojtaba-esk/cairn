@@ -1,0 +1,11 @@
+name: campaign-1-fake
+date_utc: 2026-12-20T18:36:42Z
+git_commit: f24965d52aa31b16c296ccf6899ce8188188004c
+git_dirty: 39
+go: go version go1.27.5 linux/amd64
+os: Linux 7.0.0-43-generic x86_64 GNU/Linux
+cpu: 32 cores
+config: eval/ci.yaml
+set: eval/set.yaml
+gate: eval/cairn.eval.yaml
+reproduce: scripts/campaign.sh campaign-1-fake

@@ -41,9 +41,11 @@ func TestCLIIngestAskEvalGate(t *testing.T) {
 		t.Fatalf("build: %v %s", err, out)
 	}
 	env := append(os.Environ(), "CAIRN_DATABASE_URL="+url)
+	// Ignore a developer's gitignored cairn.yaml so e2e stays on fake providers.
+	cfg := filepath.Join(t.TempDir(), "missing-cairn.yaml")
 	run := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command(bin, args...)
+		cmd := exec.Command(bin, append([]string{"--config", cfg}, args...)...)
 		cmd.Dir = root
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()

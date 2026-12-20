@@ -1,0 +1,4 @@
+services:
+  checkout:
+    image: alpine:3.21
+    command: ["sh", "-c", "echo 'checkout timeout waiting for payments charge api_key=supersecretvalue'; sleep 120"]

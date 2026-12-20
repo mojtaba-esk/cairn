@@ -4,7 +4,7 @@ Cairn v0.1 focuses on a single-binary RAG server with a CI eval gate. The items 
 
 ## Explicitly out of scope
 
-- Web UI beyond the CLI demo (`cairn demo`). No static demo page in v0.1.
+- Web UI beyond the optional read-only `/ui` debug page.
 - Multi-tenancy
 - OCR and scanned PDFs
 - GraphRAG

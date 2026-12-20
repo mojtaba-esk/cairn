@@ -37,6 +37,7 @@ type ServerConfig struct {
 	RequestTimeout time.Duration `yaml:"request_timeout"`
 	MaxBodyBytes   int64         `yaml:"max_body_bytes"`
 	MaxConcurrent  int           `yaml:"max_concurrent_ingests"`
+	UIEnabled      bool          `yaml:"ui_enabled"`
 }
 
 // DatabaseConfig holds Postgres settings.
@@ -68,6 +69,7 @@ type RetrieveConfig struct {
 	EFSearch      int     `yaml:"ef_search"`
 	Rerank        bool    `yaml:"rerank"`
 	Shuffle       bool    `yaml:"shuffle"`
+	ParentSection bool    `yaml:"parent_section"`
 }
 
 // ChunkConfig holds chunker settings.
@@ -78,25 +80,35 @@ type ChunkConfig struct {
 
 // IngestConfig holds ingest limits and globs.
 type IngestConfig struct {
-	Include        []string `yaml:"include"`
-	Exclude        []string `yaml:"exclude"`
-	MaxFileBytes   int64    `yaml:"max_file_bytes"`
-	FollowSymlinks bool     `yaml:"follow_symlinks"`
-	AllowPrivate   bool     `yaml:"allow_private_urls"`
-	URLAllowlist   []string `yaml:"url_allowlist"`
+	Include          []string `yaml:"include"`
+	Exclude          []string `yaml:"exclude"`
+	MaxFileBytes     int64    `yaml:"max_file_bytes"`
+	FollowSymlinks   bool     `yaml:"follow_symlinks"`
+	RespectGitignore bool     `yaml:"respect_gitignore"`
+	SecretsMode      string   `yaml:"secrets_mode"`
+	AllowPrivate     bool     `yaml:"allow_private_urls"`
+	URLAllowlist     []string `yaml:"url_allowlist"`
+}
+
+// ScopedKey is an API key with explicit scopes. Legacy keys without scopes are admin.
+type ScopedKey struct {
+	Key    string   `yaml:"key"`
+	Scopes []string `yaml:"scopes"`
 }
 
 // AuthConfig holds optional static API keys (plaintext in env/config; hashed at rest).
 type AuthConfig struct {
-	Enabled bool     `yaml:"enabled"`
-	Keys    []string `yaml:"keys"`
-	RateRPS float64  `yaml:"rate_rps"`
+	Enabled    bool        `yaml:"enabled"`
+	Keys       []string    `yaml:"keys"`
+	ScopedKeys []ScopedKey `yaml:"scoped_keys"`
+	RateRPS    float64     `yaml:"rate_rps"`
 }
 
 // ObsConfig holds logging and tracing.
 type ObsConfig struct {
 	Level        string `yaml:"level"`
 	OTLPEndpoint string `yaml:"otlp_endpoint"`
+	PprofEnabled bool   `yaml:"pprof_enabled"`
 }
 
 // EvalConfig holds optional judge settings.
@@ -142,9 +154,15 @@ func Default() Config {
 		},
 		Chunk: ChunkConfig{MaxTokens: 256, Overlap: 32},
 		Ingest: IngestConfig{
-			Include:      []string{"**/*.md", "**/*.txt", "**/*.html", "**/*.htm", "**/*.pdf"},
-			Exclude:      []string{"**/.git/**", "**/node_modules/**"},
-			MaxFileBytes: 8 << 20,
+			Include: []string{
+				"**/*.md", "**/*.txt", "**/*.html", "**/*.htm", "**/*.pdf",
+				"**/*.go", "**/*.yaml", "**/*.yml", "**/*.json", "**/*.toml",
+				"**/*.rst", "**/*.adoc", "**/*.asciidoc",
+			},
+			Exclude:          []string{"**/.git/**", "**/node_modules/**"},
+			MaxFileBytes:     8 << 20,
+			RespectGitignore: true,
+			SecretsMode:      "redact",
 		},
 		Auth: AuthConfig{RateRPS: 20},
 		Obs:  ObsConfig{Level: "info"},
@@ -191,7 +209,10 @@ func applyEnv(cfg *Config) {
 	set("CAIRN_OBS_LEVEL", &cfg.Obs.Level)
 	set("CAIRN_OTLP_ENDPOINT", &cfg.Obs.OTLPEndpoint)
 	if v, ok := os.LookupEnv("CAIRN_EMBED_DIM"); ok {
-		if n, err := strconv.Atoi(v); err == nil {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			cfg.Embed.Dim = 0
+		} else {
 			cfg.Embed.Dim = n
 		}
 	}
@@ -199,6 +220,7 @@ func applyEnv(cfg *Config) {
 		cfg.Auth.Enabled = true
 		cfg.Auth.Keys = strings.Split(v, ",")
 	}
+	set("CAIRN_INGEST_SECRETS_MODE", &cfg.Ingest.SecretsMode)
 }
 
 // Validate checks required fields and safe ranges.
@@ -235,7 +257,40 @@ func (c Config) Validate() error {
 	if c.Retrieve.FTSLanguage == "" {
 		errs = append(errs, errors.New("retrieve.fts_language is required"))
 	}
+	switch c.Ingest.SecretsMode {
+	case "", "redact", "skip", "fail":
+	default:
+		errs = append(errs, fmt.Errorf("ingest.secrets_mode must be redact, skip, or fail"))
+	}
+	for i, sk := range c.Auth.ScopedKeys {
+		if strings.TrimSpace(sk.Key) == "" {
+			errs = append(errs, fmt.Errorf("auth.scoped_keys[%d].key is required", i))
+		}
+		if len(sk.Scopes) == 0 {
+			errs = append(errs, fmt.Errorf("auth.scoped_keys[%d].scopes is required", i))
+		}
+		for _, sc := range sk.Scopes {
+			switch sc {
+			case "read", "ingest", "admin":
+			default:
+				errs = append(errs, fmt.Errorf("auth.scoped_keys[%d] has unknown scope %q", i, sc))
+			}
+		}
+	}
+	if c.Auth.Enabled && len(c.Auth.Keys) == 0 && len(c.Auth.ScopedKeys) == 0 {
+		errs = append(errs, errors.New("auth.enabled requires auth.keys or auth.scoped_keys"))
+	}
 	return errors.Join(errs...)
+}
+
+// HasScope reports whether scopes include want. Admin includes every scope.
+func HasScope(scopes []string, want string) bool {
+	for _, s := range scopes {
+		if s == "admin" || s == want {
+			return true
+		}
+	}
+	return false
 }
 
 // Fingerprint identifies the active embedding space.
@@ -258,6 +313,13 @@ func (c Config) Redacted() Config {
 			keys[i] = "***"
 		}
 		out.Auth.Keys = keys
+	}
+	if len(out.Auth.ScopedKeys) > 0 {
+		scoped := make([]ScopedKey, len(out.Auth.ScopedKeys))
+		for i, sk := range out.Auth.ScopedKeys {
+			scoped[i] = ScopedKey{Key: "***", Scopes: append([]string(nil), sk.Scopes...)}
+		}
+		out.Auth.ScopedKeys = scoped
 	}
 	return out
 }

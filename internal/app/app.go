@@ -38,6 +38,7 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 		st.Close()
 		return nil, err
 	}
+	emb = provider.NewCachedEmbedder(emb, 8192)
 	chat, err := provider.NewChat(cfg.Chat)
 	if err != nil {
 		st.Close()
@@ -53,6 +54,7 @@ func Open(ctx context.Context, cfg config.Config) (*App, error) {
 			Store:  st,
 			Embed:  emb,
 			Config: cfg,
+			Actor:  "cli",
 			Guard: ssrf.Guard{
 				AllowPrivate: cfg.Ingest.AllowPrivate,
 				Allowlist:    cfg.Ingest.URLAllowlist,
@@ -117,6 +119,15 @@ func (a *App) Search(ctx context.Context, question string) ([]store.Chunk, error
 	hits, err := a.Retrieve.Retrieve(ctx, q)
 	if err != nil {
 		return nil, err
+	}
+	if a.Cfg.Retrieve.ParentSection {
+		hits, err = retrieve.ExpandParents(ctx, a.Store, hits)
+		if err != nil {
+			return nil, err
+		}
+		if a.Cfg.Retrieve.TokenBudget > 0 {
+			hits = retrieve.Pack(hits, a.Cfg.Retrieve.TokenBudget, nil)
+		}
 	}
 	if a.Rerank != nil {
 		hits, err = a.Rerank.Rerank(ctx, question, hits)

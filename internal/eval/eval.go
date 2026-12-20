@@ -45,6 +45,25 @@ type Case struct {
 	Answerable bool     `yaml:"answerable"`
 	Expect     Expect   `yaml:"expect"`
 	Tags       []string `yaml:"tags"`
+	Reviewed   *bool    `yaml:"reviewed,omitempty"`
+	Reviewer   string   `yaml:"reviewer,omitempty"`
+}
+
+// IsReviewed reports whether a case may count in gates. Missing reviewed means legacy reviewed.
+func (c Case) IsReviewed() bool {
+	return c.Reviewed == nil || *c.Reviewed
+}
+
+// ReviewedOnly returns a copy that keeps only reviewed cases.
+func (ds Dataset) ReviewedOnly() Dataset {
+	out := ds
+	out.Cases = nil
+	for _, c := range ds.Cases {
+		if c.IsReviewed() {
+			out.Cases = append(out.Cases, c)
+		}
+	}
+	return out
 }
 
 // Expect holds deterministic checks.
@@ -107,8 +126,9 @@ type Runner struct {
 	App *app.App
 }
 
-// Execute runs every case.
+// Execute runs every reviewed case. Unreviewed synthesized cases never count.
 func (r Runner) Execute(ctx context.Context, ds Dataset) (Run, error) {
+	ds = ds.ReviewedOnly()
 	run := Run{
 		Version:   ArtifactVersion,
 		Dataset:   ds.Name,

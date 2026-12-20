@@ -1,5 +1,5 @@
 name: cairn-eval
-description: Run Cairn eval and gate the result
+description: Run Cairn eval and gate the result. Postgres and providers must already be available.
 inputs:
   set:
     required: false
@@ -7,11 +7,19 @@ inputs:
   mode:
     required: false
     default: live
+  config:
+    required: false
+    default: eval/ci.yaml
+  gate:
+    required: false
+    default: eval/cairn.eval.yaml
 runs:
   using: composite
   steps:
     - shell: bash
       run: |
-        mkdir -p eval/runs
-        go run ./cmd/cairn eval run -f "${{ inputs.set }}" --mode "${{ inputs.mode }}" -o eval/runs/latest.json
-        go run ./cmd/cairn eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
+        mkdir -p eval/runs eval/cassettes
+        go run ./cmd/cairn --config "${{ inputs.config }}" migrate up
+        go run ./cmd/cairn --config "${{ inputs.config }}" eval run -f "${{ inputs.set }}" --mode "${{ inputs.mode }}" -o eval/runs/latest.json
+        go run ./cmd/cairn --config "${{ inputs.config }}" eval gate eval/runs/latest.json --config "${{ inputs.gate }}"
+
