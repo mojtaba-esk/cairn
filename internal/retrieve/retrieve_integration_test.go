@@ -59,4 +59,7 @@ func TestHybridRetrieve(t *testing.T) {
 	if len(hits) == 0 {
 		t.Fatal("no hits")
 	}
+	if len(hits) > 2 {
+		t.Fatalf("returned %d hits; top_k is 2", len(hits))
+	}
 }

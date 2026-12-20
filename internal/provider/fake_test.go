@@ -40,3 +40,21 @@ func TestFakeChatCites(t *testing.T) {
 		t.Fatal("empty")
 	}
 }
+
+func TestFakeChatPicksOverlappingSource(t *testing.T) {
+	t.Parallel()
+	prompt := "Question:\nHow do I fail over the payments database?\n\nSources:\n" +
+		"<<<SOURCE 1 path=\"kafka.md\" heading=\"Kafka\" lines=1-2>>>\nThe payments topic is payments.events.\n<<<END SOURCE>>>\n[1]\n\n" +
+		"<<<SOURCE 2 path=\"payments-db.md\" heading=\"Failover\" lines=3-8>>>\nTo fail over the payments database, run pg_promote to promote the replica.\n<<<END SOURCE>>>\n[2]\n\n"
+	ch, err := FakeChat{}.Generate(context.Background(), ChatRequest{User: prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _, err := Collect(context.Background(), ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "To fail over the payments database, run pg_promote to promote the replica. [2]" {
+		t.Fatalf("got %q", text)
+	}
+}

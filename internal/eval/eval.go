@@ -127,6 +127,9 @@ func (r Runner) Execute(ctx context.Context, ds Dataset) (Run, error) {
 	if k <= 0 {
 		k = r.App.Cfg.Retrieve.TopK
 	}
+	if appK := r.App.Cfg.Retrieve.TopK; appK > 0 && (k <= 0 || appK < k) {
+		k = appK
+	}
 	var sums = map[string]float64{}
 	var lats []float64
 	for _, c := range ds.Cases {

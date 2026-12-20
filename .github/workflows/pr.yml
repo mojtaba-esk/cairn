@@ -22,5 +22,18 @@ jobs:
         run: go test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve
       - name: E2E
         run: go test -race -count=1 -tags=e2e ./e2e/...
+      - name: Eval
+        run: |
+          docker compose -f deploy/docker-compose.yml up -d postgres
+          for i in $(seq 1 30); do
+            docker compose -f deploy/docker-compose.yml exec -T postgres pg_isready -U cairn -d cairn && break
+            sleep 1
+          done
+          export CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
+          mkdir -p eval/runs eval/cassettes
+          go run ./cmd/cairn migrate up
+          go run ./cmd/cairn eval run -f eval/set.yaml --mode live -o eval/runs/live.json
+          go run ./cmd/cairn eval run -f eval/set.yaml --mode replay -o eval/runs/latest.json
+          go run ./cmd/cairn eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
       - name: Vuln
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

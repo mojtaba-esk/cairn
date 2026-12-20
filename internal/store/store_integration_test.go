@@ -56,6 +56,15 @@ func TestMigrateSearchAndIdempotentReplace(t *testing.T) {
 	if len(fts) == 0 {
 		t.Fatal("expected fts hit")
 	}
+	if err := st.ClearChunks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ResetDim(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureDim(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.MigrateDown(ctx); err != nil {
 		t.Fatal(err)
 	}

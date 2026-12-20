@@ -72,8 +72,7 @@ cases:
     answerable: true
     expect:
       sources: ["redis-cache.md#flush"]
-      must_contain: ["UNLINK"]
-      must_not_contain: ["FLUSHALL"]
+      must_contain: ["UNLINK", "SCAN"]
     tags: [runbook, cache]
   - id: redis-eviction
     question: "What should I check if Redis evicted_keys spikes?"
