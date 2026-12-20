@@ -1,6 +1,7 @@
 .git
 bin
 dist
+local
 docs/site/node_modules
 **/*_test.go
 eval/runs
