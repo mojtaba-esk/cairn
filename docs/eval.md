@@ -8,6 +8,8 @@ cairn eval run -f eval/set.yaml --mode replay -o eval/runs/latest.json
 cairn eval gate eval/runs/latest.json --config eval/cairn.eval.yaml
 cairn eval diff eval/runs/base.json eval/runs/latest.json
 cairn eval export --format ragas-jsonl
+cairn eval export --format ragas-jsonl --from-run eval/runs/latest.json
+cairn eval import --format ragas-jsonl -i eval/ragas.jsonl -o eval/imported.yaml
 cairn eval synthesize --corpus examples/runbooks
 cairn eval review -f eval/candidates.yaml --reviewer your-name
 cairn eval history --dir eval/runs

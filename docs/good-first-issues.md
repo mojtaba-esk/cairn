@@ -8,5 +8,5 @@
 6. Improve glob matching for nested `**/*.md` excludes.
 7. Add a Markdown example eval report to `docs/eval.md`.
 8. Write a test that config redaction never prints `CAIRN_AUTH_KEYS`.
-9. Add CLI help text for `cairn eval export`.
+9. Document `cairn eval export --from-run` in `docs/eval.md`.
 10. Include `heading_anchor` in search API debug output.

@@ -20,9 +20,9 @@ Unsupported binary files are marked failed and counted in `binary=`. Document un
 
 ## Defaults
 
-Default includes cover the table above. `.git` and `node_modules` stay excluded. `ingest.respect_gitignore` defaults to true. `ingest.secrets_mode` defaults to `redact`.
+Default includes cover the table above. `.git` and `node_modules` stay excluded. `ingest.respect_gitignore` defaults to true. `ingest.secrets_mode` defaults to `redact`; `skip` and `fail` are also valid. PDF text is scanned after extraction.
 
-Re-ingest is idempotent: unchanged content hashes skip work. `chunk.IndexVersion` is mixed into the hash, so a chunker change reindexes on the next ingest.
+Re-ingest is idempotent: unchanged content hashes skip work. `chunk.IndexVersion` is `3` and is mixed into the hash, so a chunker change reindexes on the next ingest.
 
 ```bash
 cairn ingest ./docs

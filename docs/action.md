@@ -2,7 +2,7 @@
 
 The composite action lives at `.github/actions/cairn-eval`. It is in this repository. It is not published to the GitHub Marketplace.
 
-It expects Go, Postgres with pgvector, and a migrated database. It does not start those services.
+It expects Go and Postgres with pgvector. It runs `migrate up` itself. It does not start Postgres.
 
 ```yaml
 name: cairn-eval

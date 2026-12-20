@@ -21,7 +21,7 @@ export CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=di
 ./bin/cairn demo
 ```
 
-The demo uses the default fake providers. It does not load a local `cairn.yaml` unless you pass `--config`. `make demo` and `make eval` use `eval/ci.yaml` so a developer Ollama config cannot change the gate.
+`./bin/cairn demo` loads `cairn.yaml` when that file exists, because the CLI default is `--config cairn.yaml`. For the fake-provider demo, use `make demo`. `make demo` and `make eval` pass `--config eval/ci.yaml` and talk to the isolated `cairn_ci` database, so a developer Ollama config cannot change the gate.
 
 If migrate fails because the stored embedding dimension does not match config, run `cairn doctor`, then `cairn reindex` and ingest again.
 
@@ -41,13 +41,13 @@ The most important test is the degraded-retriever suite: the same golden set is 
 
 ## Features
 
-- Ingest Markdown, text, HTML, text PDFs, Go, YAML/JSON/TOML, OpenAPI, directories, and Git URLs with SSRF checks
+- Ingest Markdown, text, HTML, text PDFs, Go, YAML/JSON/TOML, OpenAPI, RST/AsciiDoc, directories, and Git URLs with SSRF checks, `.gitignore`, and a secrets scan (`redact` / `skip` / `fail`)
 - Heading-aware chunks with citation metadata
 - REST API (OpenAPI 3.1), SSE, optional hashed API keys with read/ingest/admin scopes
 - Read-only MCP (`cairn mcp`) and OpenAI-compatible `/v1/chat/completions`
 - Providers: fake, OpenAI-compatible, Ollama, Anthropic chat
 - `cairn eval run|diff|gate|export|import|synthesize|review|report|history|badge|flake|calibrate|explain`
-- `cairn capture` for bounded incident snapshots; `cairn doctor` for first-run checks
+- `cairn capture` for bounded incident snapshots; `cairn doctor` and `cairn init` for first-run setup; `cairn audit` for ingest/admin events
 
 ```mermaid
 flowchart LR
@@ -63,7 +63,7 @@ flowchart LR
 
 ## Benchmarks
 
-`make bench` writes `bench.txt`. Do not copy numbers into docs unless they come from that script on a named machine.
+Published scale and profile numbers live in [docs/performance.md](docs/performance.md) and [docs/results](docs/results/README.md). They come from `scripts/scale.sh`, `scripts/dbsize.sh`, and the pprof capture on the named workstation. `make bench` writes `bench.txt`. Do not copy numbers into docs unless they come from those scripts.
 
 ## Docs
 
@@ -87,6 +87,12 @@ flowchart LR
 - [Configuration](docs/configuration.md)
 - [Security](docs/security.md)
 - [Failure modes](docs/failure-modes.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Architecture](docs/architecture.md)
+- [Observability](docs/observability.md)
+- [Prompt injection](docs/prompt-injection.md)
+- [Threat model](docs/threat-model.md)
+- [FAQ](docs/faq.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 

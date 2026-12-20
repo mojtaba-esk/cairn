@@ -155,6 +155,19 @@ paths:
       responses:
         "200":
           description: OpenAI-compatible completion with Cairn citation extensions
+  /mcp:
+    get:
+      operationId: mcpGet
+      description: Streamable HTTP MCP endpoint. Read-only tools and cited-document resources.
+      responses:
+        "200":
+          description: MCP stream or JSON response
+    post:
+      operationId: mcpPost
+      description: Streamable HTTP MCP endpoint. Read-only tools and cited-document resources.
+      responses:
+        "200":
+          description: MCP JSON-RPC response
   /v1/ask:
     post:
       operationId: ask

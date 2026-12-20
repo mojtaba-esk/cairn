@@ -12,7 +12,7 @@
 
 1. Install Go 1.27 or newer.
 2. Install Docker for integration and E2E tests.
-3. `make test` runs unit tests. `make ci` runs the PR suite.
+3. `make test` runs unit tests. `make ci` runs fmt, lint, tests, eval, and govulncheck. GitHub PR CI also builds the docs site, scans secrets, and scans the container image. Docs builds need Node 24.
 
 ## Workflow
 
