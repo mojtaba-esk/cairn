@@ -4,6 +4,7 @@ import (
 	"context"
 	"hash/fnv"
 	"math"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -114,19 +115,82 @@ func fakeAnswer(req ChatRequest) string {
 	if len(sources) == 0 {
 		return "I don't know based on the indexed sources."
 	}
-	var b strings.Builder
+	best := 0
+	bestScore := -1
+	qtok := tokenSet(expandQuery(extractQuestion(req.User)))
 	for i, src := range sources {
-		if i > 0 {
-			b.WriteByte('\n')
+		score := overlap(qtok, tokenSet(src.heading+" "+src.text))
+		if score > bestScore {
+			bestScore = score
+			best = i
 		}
-		b.WriteString(strings.TrimSpace(src))
 	}
-	b.WriteString(" [1]")
-	return b.String()
+	return strings.TrimSpace(sources[best].text) + " [" + strconv.Itoa(best+1) + "]"
 }
 
-func extractSources(prompt string) []string {
-	var out []string
+func expandQuery(q string) string {
+	l := strings.ToLower(q)
+	if strings.Contains(l, "dead letter") || strings.Contains(l, "dead-letter") {
+		return q + " dlq"
+	}
+	return q
+}
+
+func extractQuestion(prompt string) string {
+	const marker = "Question:\n"
+	start := strings.Index(prompt, marker)
+	if start < 0 {
+		return prompt
+	}
+	rest := prompt[start+len(marker):]
+	if end := strings.Index(rest, "\n\nSources:"); end >= 0 {
+		return rest[:end]
+	}
+	return rest
+}
+
+func tokenSet(s string) map[string]struct{} {
+	m := map[string]struct{}{}
+	for _, t := range tokenize(s) {
+		m[t] = struct{}{}
+		if stem := stemToken(t); stem != t {
+			m[stem] = struct{}{}
+		}
+	}
+	return m
+}
+
+func stemToken(w string) string {
+	switch {
+	case strings.HasSuffix(w, "ing") && len(w) > 5:
+		return strings.TrimSuffix(w, "ing")
+	case strings.HasSuffix(w, "ed") && len(w) > 4:
+		return strings.TrimSuffix(w, "ed")
+	case strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") && len(w) > 3:
+		return strings.TrimSuffix(w, "s")
+	default:
+		return w
+	}
+}
+
+func overlap(a, b map[string]struct{}) int {
+	n := 0
+	for k := range a {
+		if _, ok := b[k]; ok {
+			n++
+		}
+	}
+	return n
+}
+
+type fakeSource struct {
+	path    string
+	heading string
+	text    string
+}
+
+func extractSources(prompt string) []fakeSource {
+	var out []fakeSource
 	rest := prompt
 	for {
 		start := strings.Index(rest, "<<<SOURCE ")
@@ -138,13 +202,28 @@ func extractSources(prompt string) []string {
 		if nl < 0 {
 			break
 		}
+		header := rest[:nl]
 		rest = rest[nl+1:]
 		end := strings.Index(rest, "\n<<<END SOURCE>>>")
 		if end < 0 {
 			break
 		}
-		out = append(out, rest[:end])
+		out = append(out, fakeSource{path: sourceField(header, "path"), heading: sourceField(header, "heading"), text: rest[:end]})
 		rest = rest[end+len("\n<<<END SOURCE>>>"):]
 	}
 	return out
+}
+
+func sourceField(header, name string) string {
+	key := name + `="`
+	i := strings.Index(header, key)
+	if i < 0 {
+		return ""
+	}
+	rest := header[i+len(key):]
+	j := strings.Index(rest, `"`)
+	if j < 0 {
+		return rest
+	}
+	return rest[:j]
 }

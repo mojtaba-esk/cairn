@@ -31,6 +31,14 @@ func TestMarkdownHeadingsAndLines(t *testing.T) {
 	}
 }
 
+func TestIndexTextIncludesHeadingAndPath(t *testing.T) {
+	t.Parallel()
+	got := IndexText("payments-api.md", []string{"Payments API", "Deploy"}, "Roll out with a 10% canary.")
+	if !strings.Contains(got, "payments-api.md") || !strings.Contains(got, "Deploy") || !strings.Contains(got, "canary") {
+		t.Fatalf("index text %q", got)
+	}
+}
+
 func TestSlug(t *testing.T) {
 	t.Parallel()
 	if got := Slug("Fail over the DB!"); got != "fail-over-the-db" {

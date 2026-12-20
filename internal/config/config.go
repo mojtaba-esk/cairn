@@ -118,7 +118,7 @@ func Default() Config {
 			MaxBodyBytes:   1 << 20,
 			MaxConcurrent:  2,
 		},
-		Database: DatabaseConfig{URL: "postgres://cairn:cairn@localhost:5432/cairn?sslmode=disable"},
+		Database: DatabaseConfig{URL: "postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable"},
 		Embed: ProviderConfig{
 			Provider: "fake",
 			Model:    "fake-embed",
@@ -136,7 +136,7 @@ func Default() Config {
 			FTSLanguage:  "simple",
 			MinScore:     0.01,
 			MinCoverage:  0.25,
-			DiversityCap: 3,
+			DiversityCap: 6,
 			TokenBudget:  1800,
 			EFSearch:     40,
 		},
@@ -266,7 +266,7 @@ const starterYAML = `# Cairn starter configuration. Secrets belong in environmen
 server:
   addr: ":8080"
 database:
-  url: postgres://cairn:cairn@localhost:5432/cairn?sslmode=disable
+  url: postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
 embed:
   provider: fake
   model: fake-embed

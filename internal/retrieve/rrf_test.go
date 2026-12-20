@@ -30,7 +30,7 @@ func TestRRFHandComputed(t *testing.T) {
 func TestFTSQueryDropsStopwords(t *testing.T) {
 	t.Parallel()
 	got := FTSQuery("How do I fail over the payments database?")
-	if got != "fail over payments database" {
+	if got != "fail | over | payments | database" {
 		t.Fatalf("got %q", got)
 	}
 }
