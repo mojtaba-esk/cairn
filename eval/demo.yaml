@@ -1,0 +1,48 @@
+version: 1
+name: runbooks-demo
+corpus: ./examples/runbooks
+defaults: { top_k: 5 }
+cases:
+  - id: payments-db-failover
+    question: "How do I fail over the payments database?"
+    answerable: true
+    expect:
+      sources: ["payments-db.md#failover"]
+      must_contain: ["promote the replica"]
+      must_not_contain: ["DROP DATABASE"]
+  - id: payments-api-rollback
+    question: "How do I roll back the payments API canary?"
+    answerable: true
+    expect:
+      sources: ["payments-api.md#rollback"]
+      must_contain: ["payments.v2"]
+  - id: kafka-lag
+    question: "What do I do if Kafka payments consumer lag exceeds 100000?"
+    answerable: true
+    expect:
+      sources: ["kafka.md#consumer-lag"]
+      must_contain: ["payments-consumer"]
+  - id: auth-key-rotation
+    question: "How do I rotate auth signing keys?"
+    answerable: true
+    expect:
+      sources: ["auth-service.md#key-rotation"]
+      must_contain: ["JWK"]
+  - id: disk-postgres
+    question: "What is forbidden when the Postgres data disk is full?"
+    answerable: true
+    expect:
+      sources: ["disk-full.md#postgres-disk"]
+      must_contain: ["Never delete WAL"]
+  - id: sev1-definition
+    question: "What counts as a SEV1 incident?"
+    answerable: true
+    expect:
+      sources: ["incident-severity.md#sev1"]
+      must_contain: ["full payments outage"]
+  - id: unanswerable-pricing
+    question: "What is our enterprise pricing?"
+    answerable: false
+  - id: unanswerable-wifi
+    question: "What is the guest wifi password in the lobby?"
+    answerable: false

@@ -1,0 +1,50 @@
+# Binaries
+/bin/
+/dist/
+/cairn
+*.exe
+
+# Go
+/vendor/
+coverage.out
+coverage.html
+*.test
+*.out
+
+# Local config and secrets
+cairn.yaml
+.env
+.env.*
+
+# Eval artifacts
+/eval/runs/
+/eval/cassettes/
+*.cassette.tmp
+
+# Docs site
+/docs/site/node_modules/
+/docs/site/dist/
+/docs/site/.astro/
+
+# Local agent / editor context (do not publish)
+.cursor/
+AGENTS.md
+CAIRN_BUILD_BRIEF.md
+docs/BUILD_BRIEF.md
+memory-bank/
+.clinerules
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+.ipynb_checkpoints/
+
+# Test / kind
+kubeconfig

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cairn
+description: Self-hosted RAG server with a built-in eval gate
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

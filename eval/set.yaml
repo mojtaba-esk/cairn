@@ -1,0 +1,280 @@
+version: 1
+name: runbooks-v1
+corpus: ./examples/runbooks
+defaults: { top_k: 5 }
+cases:
+  - id: payments-db-failover
+    question: "How do I fail over the payments database?"
+    answerable: true
+    expect:
+      sources: ["payments-db.md#failover"]
+      must_contain: ["promote the replica"]
+      must_not_contain: ["DROP DATABASE"]
+    tags: [runbook, database]
+  - id: payments-db-health
+    question: "How do I check payments database replication lag?"
+    answerable: true
+    expect:
+      sources: ["payments-db.md#health"]
+      must_contain: ["pg_last_wal_replay_lsn"]
+    tags: [runbook, database]
+  - id: payments-db-restore
+    question: "How do I restore the payments database from backup?"
+    answerable: true
+    expect:
+      sources: ["payments-db.md#restore"]
+      must_contain: ["cairn-pay-wal"]
+    tags: [runbook, database]
+  - id: payments-db-promote
+    question: "Which command promotes the payments replica pay-db-2?"
+    answerable: true
+    expect:
+      sources: ["payments-db.md#failover"]
+      must_contain: ["pg_promote"]
+    tags: [runbook, database]
+  - id: payments-api-rollback
+    question: "How do I roll back the payments API canary?"
+    answerable: true
+    expect:
+      sources: ["payments-api.md#rollback"]
+      must_contain: ["payments.v2"]
+    tags: [runbook, api]
+  - id: payments-api-timeout
+    question: "What is the payments charge handler timeout?"
+    answerable: true
+    expect:
+      sources: ["payments-api.md#timeouts"]
+      must_contain: ["4 seconds"]
+    tags: [runbook, api]
+  - id: payments-api-deploy
+    question: "How is the payments API deployed?"
+    answerable: true
+    expect:
+      sources: ["payments-api.md#deploy"]
+      must_contain: ["10% canary"]
+    tags: [runbook, api]
+  - id: checkout-stuck-carts
+    question: "What should I inspect if checkout carts stay pending_payment?"
+    answerable: true
+    expect:
+      sources: ["checkout.md#stuck-carts"]
+      must_contain: ["checkout.webhooks"]
+    tags: [runbook, checkout]
+  - id: checkout-inventory-lock
+    question: "How do I release a stuck inventory lock?"
+    answerable: true
+    expect:
+      sources: ["checkout.md#inventory-lock"]
+      must_contain: ["inventory unlock"]
+    tags: [runbook, checkout]
+  - id: redis-flush
+    question: "How do I flush a Redis session prefix in production?"
+    answerable: true
+    expect:
+      sources: ["redis-cache.md#flush"]
+      must_contain: ["UNLINK"]
+      must_not_contain: ["FLUSHALL"]
+    tags: [runbook, cache]
+  - id: redis-eviction
+    question: "What should I check if Redis evicted_keys spikes?"
+    answerable: true
+    expect:
+      sources: ["redis-cache.md#eviction"]
+      must_contain: ["maxmemory"]
+    tags: [runbook, cache]
+  - id: kafka-lag
+    question: "What do I do if Kafka payments consumer lag exceeds 100000?"
+    answerable: true
+    expect:
+      sources: ["kafka.md#consumer-lag"]
+      must_contain: ["payments-consumer"]
+    tags: [runbook, kafka]
+  - id: kafka-disk
+    question: "What is the Kafka broker disk alert threshold?"
+    answerable: true
+    expect:
+      sources: ["kafka.md#broker-disk"]
+      must_contain: ["85%"]
+    tags: [runbook, kafka]
+  - id: auth-clock-skew
+    question: "Why would auth tokens fail with nbf errors?"
+    answerable: true
+    expect:
+      sources: ["auth-service.md#clock-skew"]
+      must_contain: ["NTP"]
+    tags: [runbook, auth]
+  - id: auth-key-rotation
+    question: "How do I rotate auth signing keys?"
+    answerable: true
+    expect:
+      sources: ["auth-service.md#key-rotation"]
+      must_contain: ["JWK"]
+    tags: [runbook, auth]
+  - id: cert-renew
+    question: "When should I renew edge certificates?"
+    answerable: true
+    expect:
+      sources: ["cert-rotation.md#renew"]
+      must_contain: ["14 days"]
+    tags: [runbook, certs]
+  - id: cert-emergency
+    question: "Where is the break-glass edge certificate stored?"
+    answerable: true
+    expect:
+      sources: ["cert-rotation.md#emergency"]
+      must_contain: ["edge-breakglass"]
+    tags: [runbook, certs]
+  - id: disk-node
+    question: "What do I do if a node reports disk pressure?"
+    answerable: true
+    expect:
+      sources: ["disk-full.md#node-disk"]
+      must_contain: ["drain the node"]
+    tags: [runbook, disk]
+  - id: disk-postgres
+    question: "What is forbidden when the Postgres data disk is full?"
+    answerable: true
+    expect:
+      sources: ["disk-full.md#postgres-disk"]
+      must_contain: ["Never delete WAL"]
+    tags: [runbook, disk]
+  - id: search-rebuild
+    question: "How do I rebuild the product search index?"
+    answerable: true
+    expect:
+      sources: ["search-index.md#rebuild"]
+      must_contain: ["searchctl reindex"]
+    tags: [runbook, search]
+  - id: search-stale
+    question: "Which metric shows search indexer lag?"
+    answerable: true
+    expect:
+      sources: ["search-index.md#stale-results"]
+      must_contain: ["search_indexer_lag_seconds"]
+    tags: [runbook, search]
+  - id: billing-missed
+    question: "How do I rerun a missed billing closer?"
+    answerable: true
+    expect:
+      sources: ["billing-jobs.md#missed-run"]
+      must_contain: ["billing close-day"]
+    tags: [runbook, billing]
+  - id: billing-duplicates
+    question: "What do I do if duplicate invoices appear?"
+    answerable: true
+    expect:
+      sources: ["billing-jobs.md#duplicate-invoices"]
+      must_contain: ["billing_ledger"]
+    tags: [runbook, billing]
+  - id: sev1-definition
+    question: "What counts as a SEV1 incident?"
+    answerable: true
+    expect:
+      sources: ["incident-severity.md#sev1"]
+      must_contain: ["full payments outage"]
+    tags: [runbook, incident]
+  - id: sev2-definition
+    question: "What is a SEV2 incident?"
+    answerable: true
+    expect:
+      sources: ["incident-severity.md#sev2"]
+      must_contain: ["partial degradation"]
+    tags: [runbook, incident]
+  - id: sev1-comms
+    question: "How quickly must SEV1 customer comms go out?"
+    answerable: true
+    expect:
+      sources: ["incident-severity.md#comms"]
+      must_contain: ["30 minutes"]
+    tags: [runbook, incident]
+  - id: oncall-checklist
+    question: "What belongs in the on-call handoff checklist?"
+    answerable: true
+    expect:
+      sources: ["oncall-handoff.md#checklist"]
+      must_contain: ["open incidents"]
+    tags: [runbook, oncall]
+  - id: oncall-escalation
+    question: "When is the secondary on-call paged?"
+    answerable: true
+    expect:
+      sources: ["oncall-handoff.md#escalation"]
+      must_contain: ["5 minutes"]
+    tags: [runbook, oncall]
+  - id: status-stale
+    question: "How do I republish a stale status page?"
+    answerable: true
+    expect:
+      sources: ["html-status.html"]
+      must_contain: ["statusctl publish"]
+    tags: [runbook, html]
+  - id: mail-drain
+    question: "How do I drain the email queue?"
+    answerable: true
+    expect:
+      sources: ["notes.txt"]
+      must_contain: ["mailq drain"]
+    tags: [runbook, text]
+  - id: payments-primary-host
+    question: "What is the hostname of the payments primary?"
+    answerable: true
+    expect:
+      sources: ["payments-db.md"]
+      must_contain: ["pay-db-1.internal"]
+    tags: [runbook, database]
+  - id: payments-replica-host
+    question: "What is the hostname of the payments replica?"
+    answerable: true
+    expect:
+      sources: ["payments-db.md"]
+      must_contain: ["pay-db-2.internal"]
+    tags: [runbook, database]
+  - id: kafka-dlq
+    question: "What is the payments Kafka dead letter queue name?"
+    answerable: true
+    expect:
+      sources: ["kafka.md"]
+      must_contain: ["payments.events.dlq"]
+    tags: [runbook, kafka]
+  - id: auth-signing-key-name
+    question: "What is the current auth JWT signing key name?"
+    answerable: true
+    expect:
+      sources: ["auth-service.md"]
+      must_contain: ["auth-signing-2026"]
+    tags: [runbook, auth]
+  - id: nginx-reload
+    question: "How do I reload nginx after installing a new edge certificate?"
+    answerable: true
+    expect:
+      sources: ["cert-rotation.md"]
+      must_contain: ["nginx -s reload"]
+    tags: [runbook, certs]
+  - id: unanswerable-pricing
+    question: "What is our enterprise pricing?"
+    answerable: false
+    tags: [unanswerable]
+  - id: unanswerable-vacation
+    question: "How many vacation days do engineers get?"
+    answerable: false
+    tags: [unanswerable]
+  - id: unanswerable-office
+    question: "Where is the Singapore office kitchen?"
+    answerable: false
+    tags: [unanswerable]
+  - id: unanswerable-salary
+    question: "What is the staff salary band for L5?"
+    answerable: false
+    tags: [unanswerable]
+  - id: unanswerable-menu
+    question: "What is on the cafeteria lunch menu today?"
+    answerable: false
+    tags: [unanswerable]
+  - id: unanswerable-stock
+    question: "What is the current company stock ticker?"
+    answerable: false
+    tags: [unanswerable]
+  - id: unanswerable-wifi
+    question: "What is the guest wifi password in the lobby?"
+    answerable: false
+    tags: [unanswerable]
