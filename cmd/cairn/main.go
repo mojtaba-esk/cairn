@@ -18,6 +18,7 @@ import (
 	"github.com/mojtaba-esk/cairn/internal/eval"
 	"github.com/mojtaba-esk/cairn/internal/obs"
 	"github.com/mojtaba-esk/cairn/internal/provider"
+	"github.com/mojtaba-esk/cairn/internal/retrieve"
 	"github.com/mojtaba-esk/cairn/internal/version"
 )
 
@@ -63,6 +64,10 @@ func root() *cobra.Command {
 }
 
 func loadApp(ctx context.Context, cfgPath string, serverLog bool) (*app.App, config.Config, error) {
+	return loadAppDim(ctx, cfgPath, serverLog, true)
+}
+
+func loadAppDim(ctx context.Context, cfgPath string, serverLog, ensureDim bool) (*app.App, config.Config, error) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return nil, cfg, err
@@ -75,9 +80,11 @@ func loadApp(ctx context.Context, cfgPath string, serverLog bool) (*app.App, con
 		a.Close()
 		return nil, cfg, err
 	}
-	if err := a.Store.EnsureDim(ctx, cfg.Embed.Dim); err != nil {
-		a.Close()
-		return nil, cfg, err
+	if ensureDim {
+		if err := a.Store.EnsureDim(ctx, cfg.Embed.Dim); err != nil {
+			a.Close()
+			return nil, cfg, err
+		}
 	}
 	_ = serverLog
 	return a, cfg, nil
@@ -251,7 +258,7 @@ func reindexCmd(cfgPath *string) *cobra.Command {
 		Short: "Clear chunks so the next ingest rebuilds embeddings",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			a, _, err := loadApp(ctx, *cfgPath, false)
+			a, _, err := loadAppDim(ctx, *cfgPath, false, false)
 			if err != nil {
 				return err
 			}
@@ -420,9 +427,9 @@ func demoCmd(cfgPath *string) *cobra.Command {
 			if code != eval.ExitPass {
 				return fmt.Errorf("healthy demo eval failed")
 			}
-			a.Cfg.Retrieve.TopK = 1
-			a.Cfg.Retrieve.DisableFTS = true
-			a.Cfg.Retrieve.Shuffle = true
+			fmt.Println("Degrading retriever: switching to a mismatched embedding fingerprint.")
+			a.Embed = provider.FakeEmbedder{Dim: a.Cfg.Embed.Dim, Model: "degraded-embed"}
+			a.Retrieve = retrieve.Hybrid{Store: a.Store}
 			bad, err := eval.Runner{App: a}.Execute(ctx, ds)
 			if err != nil {
 				return err

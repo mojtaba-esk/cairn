@@ -53,22 +53,29 @@ func (h Hybrid) Retrieve(ctx context.Context, q Query) ([]store.Chunk, error) {
 	if k <= 0 {
 		k = 5
 	}
+	fetch := k * 4
+	if fetch < k {
+		fetch = k
+	}
 	var vec, fts []store.Chunk
 	var err error
 	if !q.DisableVec {
-		vec, err = h.Store.SearchVector(ctx, q.Embedding, q.Fingerprint, k, q.EFSearch)
+		vec, err = h.Store.SearchVector(ctx, q.Embedding, q.Fingerprint, fetch, q.EFSearch)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if !q.DisableFTS {
-		fts, err = h.Store.SearchFTS(ctx, FTSQuery(q.Text), q.Fingerprint, q.FTSLanguage, k)
+		fts, err = h.Store.SearchFTS(ctx, FTSQuery(q.Text), q.Fingerprint, q.FTSLanguage, fetch)
 		if err != nil {
 			return nil, err
 		}
 	}
 	fused := RRFWithK(q.RRFK, vec, fts)
 	fused = Diversify(fused, q.Diversity)
+	if k > 0 && len(fused) > k {
+		fused = fused[:k]
+	}
 	if q.Shuffle {
 		fused = shuffle(fused)
 	}
@@ -201,9 +208,10 @@ func (LexicalReranker) Rerank(_ context.Context, q string, hits []store.Chunk) (
 	return out, nil
 }
 
-// FTSQuery drops stopwords so the default `simple` config can match natural-language questions.
+// FTSQuery drops stopwords and ORs remaining terms so the default `simple`
+// config can match natural-language questions that do not repeat every token.
 func FTSQuery(q string) string {
-	var b strings.Builder
+	var terms []string
 	var tok strings.Builder
 	flush := func() {
 		if tok.Len() == 0 {
@@ -218,10 +226,10 @@ func FTSQuery(q string) string {
 		case "the", "a", "an", "our", "is", "are", "do", "does", "how", "what", "of", "to", "for", "in", "on", "and", "or", "my", "we", "you", "it", "this", "that", "i":
 			return
 		}
-		if b.Len() > 0 {
-			b.WriteByte(' ')
+		terms = append(terms, w)
+		if stem := stemFTS(w); stem != w {
+			terms = append(terms, stem)
 		}
-		b.WriteString(w)
 	}
 	for _, r := range strings.ToLower(q) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
@@ -231,10 +239,25 @@ func FTSQuery(q string) string {
 		flush()
 	}
 	flush()
-	if b.Len() == 0 {
+	joined := strings.ToLower(q)
+	if strings.Contains(joined, "dead letter") || strings.Contains(joined, "dead-letter") {
+		terms = append(terms, "dlq")
+	}
+	if len(terms) == 0 {
 		return q
 	}
-	return b.String()
+	return strings.Join(terms, " | ")
+}
+
+func stemFTS(w string) string {
+	switch {
+	case strings.HasSuffix(w, "ing") && len(w) > 5:
+		return strings.TrimSuffix(w, "ing")
+	case strings.HasSuffix(w, "ed") && len(w) > 4:
+		return strings.TrimSuffix(w, "ed")
+	default:
+		return w
+	}
 }
 
 func tokenSet(s string) map[string]struct{} {

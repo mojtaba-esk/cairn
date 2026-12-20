@@ -191,8 +191,12 @@ func (a *App) IngestPath(ctx context.Context, path string) (ingest.Result, error
 }
 
 // Reindex clears chunks and document hashes so the next ingest rebuilds embeddings.
+// It also applies the configured embedding dimension, which may change with the model.
 func (a *App) Reindex(ctx context.Context) error {
-	return a.Store.ClearChunks(ctx)
+	if err := a.Store.ClearChunks(ctx); err != nil {
+		return err
+	}
+	return a.Store.ResetDim(ctx, a.Cfg.Embed.Dim)
 }
 
 // ParseID parses a UUID path parameter.

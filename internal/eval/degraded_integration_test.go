@@ -24,11 +24,11 @@ func TestGateFailsOnDegradedRetrievers(t *testing.T) {
 	if _, err := a.IngestPath(ctx, filepath.Join(root, "examples/runbooks")); err != nil {
 		t.Fatal(err)
 	}
-	ds, err := eval.LoadDataset(filepath.Join(root, "eval/demo.yaml"))
+	ds, err := eval.LoadDataset(filepath.Join(root, "eval/set.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate, err := eval.LoadGate(filepath.Join(root, "eval/demo.eval.yaml"))
+	gate, err := eval.LoadGate(filepath.Join(root, "eval/cairn.eval.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

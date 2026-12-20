@@ -19,6 +19,7 @@ cairn.yaml
 # Eval artifacts
 /eval/runs/
 /eval/cassettes/
+/eval/cassettes-ollama/
 *.cassette.tmp
 
 # Docs site

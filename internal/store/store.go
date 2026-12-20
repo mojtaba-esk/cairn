@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +17,8 @@ import (
 	"github.com/pgvector/pgvector-go"
 	pgxvec "github.com/pgvector/pgvector-go/pgx"
 	"github.com/pressly/goose/v3"
+
+	"github.com/mojtaba-esk/cairn/internal/chunk"
 )
 
 // Store is a pgx-backed repository.
@@ -186,7 +189,32 @@ func (s *Store) EnsureDim(ctx context.Context, dim int) error {
 		s.dim = dim
 		return s.ensureIndex(ctx, dim)
 	}
-	if _, err := s.pool.Exec(ctx, `INSERT INTO schema_meta(key, value) VALUES ('embed_dim', $1)`, strconv.Itoa(dim)); err != nil {
+	return s.setDim(ctx, dim)
+}
+
+// ResetDim changes the stored embedding dimension. The chunks table must be empty.
+func (s *Store) ResetDim(ctx context.Context, dim int) error {
+	if dim <= 0 || dim > 2000 {
+		return fmt.Errorf("embedding dim %d is outside 1..2000", dim)
+	}
+	var n int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM chunks`).Scan(&n); err != nil {
+		return fmt.Errorf("count chunks: %w", err)
+	}
+	if n > 0 {
+		return fmt.Errorf("cannot change embedding dimension while %d chunks remain", n)
+	}
+	if _, err := s.pool.Exec(ctx, `DROP INDEX IF EXISTS chunks_embedding_hnsw`); err != nil {
+		return fmt.Errorf("drop hnsw index: %w", err)
+	}
+	return s.setDim(ctx, dim)
+}
+
+func (s *Store) setDim(ctx context.Context, dim int) error {
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO schema_meta(key, value) VALUES ('embed_dim', $1)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+	`, strconv.Itoa(dim)); err != nil {
 		return fmt.Errorf("store embed_dim: %w", err)
 	}
 	if _, err := s.pool.Exec(ctx, fmt.Sprintf(`ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(%d)`, dim)); err != nil {
@@ -328,10 +356,11 @@ func (s *Store) ReplaceDocument(ctx context.Context, doc Document, chunks []Chun
 				id, document_id, ordinal, text, heading_trail, heading_anchor,
 				start_line, end_line, page, token_count, embedding, tsv, embedding_fingerprint
 			) VALUES (
-				$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, to_tsvector($12::regconfig, $4), $13
+				$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, to_tsvector($12::regconfig, $14), $13
 			)
 		`, c.ID, docID, c.Ordinal, c.Text, c.HeadingTrail, c.HeadingAnchor,
-			c.StartLine, c.EndLine, c.Page, c.TokenCount, pgvector.NewVector(c.Embedding), ftsLang, c.EmbeddingFingerprint)
+			c.StartLine, c.EndLine, c.Page, c.TokenCount, pgvector.NewVector(c.Embedding), ftsLang, c.EmbeddingFingerprint,
+			chunk.IndexText(c.Path, c.HeadingTrail, c.Text))
 		if err != nil {
 			return fmt.Errorf("insert chunk: %w", err)
 		}
@@ -390,14 +419,17 @@ func (s *Store) SearchVector(ctx context.Context, embedding []float32, fingerpri
 
 // SearchFTS returns full-text hits.
 func (s *Store) SearchFTS(ctx context.Context, query, fingerprint, lang string, k int) ([]Chunk, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, nil
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id, c.document_id, c.ordinal, c.text, c.heading_trail, c.heading_anchor,
 		       c.start_line, c.end_line, c.page, c.token_count, c.embedding_fingerprint, d.path,
-		       ts_rank_cd(c.tsv, plainto_tsquery($1::regconfig, $2)) AS score
+		       ts_rank_cd(c.tsv, to_tsquery($1::regconfig, $2)) AS score
 		FROM chunks c
 		JOIN documents d ON d.id = c.document_id
 		WHERE c.embedding_fingerprint = $3 AND d.status = 'indexed'
-		  AND c.tsv @@ plainto_tsquery($1::regconfig, $2)
+		  AND c.tsv @@ to_tsquery($1::regconfig, $2)
 		ORDER BY score DESC
 		LIMIT $4
 	`, lang, query, fingerprint, k)

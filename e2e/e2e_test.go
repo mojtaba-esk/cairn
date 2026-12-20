@@ -14,7 +14,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
-func TestCLIIngestAsk(t *testing.T) {
+func TestCLIIngestAskEvalGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	ctr, err := postgres.Run(ctx,
@@ -58,7 +58,16 @@ func TestCLIIngestAsk(t *testing.T) {
 	if !bytes.Contains([]byte(out), []byte("promote the replica")) {
 		t.Fatalf("ask output: %s", out)
 	}
-	run("eval", "run", "-f", "eval/demo.yaml", "--mode", "live", "-o", filepath.Join(t.TempDir(), "run.json"))
+	if bytes.Contains([]byte(out), []byte("Kafka")) {
+		t.Fatalf("answer dumped unrelated sources: %s", out)
+	}
+	unknown := run("ask", "What is our enterprise pricing?")
+	if !bytes.Contains([]byte(unknown), []byte("I don't know based on the indexed sources.")) {
+		t.Fatalf("expected abstain, got %s", unknown)
+	}
+	runJSON := filepath.Join(t.TempDir(), "run.json")
+	run("eval", "run", "-f", "eval/demo.yaml", "--mode", "live", "-o", runJSON)
+	run("eval", "gate", runJSON, "--config", "eval/demo.eval.yaml")
 }
 
 func repoRoot(t *testing.T) string {

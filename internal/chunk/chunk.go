@@ -18,6 +18,9 @@ import (
 	"github.com/mojtaba-esk/cairn/internal/token"
 )
 
+// IndexVersion is mixed into document hashes so indexing changes force re-ingest.
+const IndexVersion = "2"
+
 // Chunk is a heading-aware slice of a document.
 type Chunk struct {
 	Text          string
@@ -273,6 +276,19 @@ func lineOf(src []byte, pos int) int {
 		pos = len(src)
 	}
 	return 1 + bytes.Count(src[:pos], []byte{'\n'})
+}
+
+// IndexText is the searchable form of a chunk: path, heading trail, and body.
+func IndexText(path string, heading []string, text string) string {
+	parts := make([]string, 0, 2+len(heading))
+	if path != "" {
+		parts = append(parts, path)
+	}
+	parts = append(parts, heading...)
+	if text != "" {
+		parts = append(parts, text)
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
 }
 
 // Slug returns a GitHub-style heading anchor.

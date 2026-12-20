@@ -138,7 +138,7 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 			res.Failed++
 			return nil
 		}
-		sum := sha256.Sum256(body)
+		sum := sha256.Sum256(append([]byte(chunk.IndexVersion+"\n"), body...))
 		hash := hex.EncodeToString(sum[:])
 		if existing, err := p.Store.GetDocument(ctx, src.ID, relSlash); err == nil && existing.ContentHash == hash && existing.Status == "indexed" {
 			res.Skipped++
@@ -152,7 +152,7 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 		}
 		texts := make([]string, len(chunks))
 		for i, c := range chunks {
-			texts[i] = c.Text
+			texts[i] = chunk.IndexText(relSlash, c.HeadingTrail, c.Text)
 		}
 		var vecs [][]float32
 		if len(texts) > 0 {

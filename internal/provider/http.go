@@ -292,6 +292,7 @@ func (o OllamaChat) Generate(ctx context.Context, req ChatRequest) (<-chan Token
 	err := o.http.postJSON(ctx, "/api/chat", map[string]any{
 		"model":  o.Model,
 		"stream": false,
+		"think":  false,
 		"messages": []chatMessage{
 			{Role: "system", Content: req.System},
 			{Role: "user", Content: req.User},
