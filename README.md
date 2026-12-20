@@ -35,23 +35,6 @@ The demo ingests `examples/runbooks`, asks “How do I fail over the payments da
 
 The most important test is the degraded-retriever suite: the same golden set is run against shuffled results, `top_k=1`, a wrong embedding fingerprint, tiny chunks, and disabled retrieval. The gate must fail.
 
-## Honest comparison
-
-Checked against each project's public README on 2026-12-20.
-
-| Project | What it does well | Cairn's difference |
-|---|---|---|
-| [RAGFlow](https://github.com/infiniflow/ragflow) | Deep document understanding, templates, agentic retrieval, many formats | Cairn stays a small Go server and gates retrieval quality in CI |
-| [Dify](https://github.com/langgenius/dify) | Visual workflows, agents, knowledge pipelines, hosted option | Cairn has no web UI; the product surface is CLI, API, and eval |
-| [AnythingLLM](https://github.com/Mintplex-Labs/anything-llm) | All-in-one desktop/Docker chat, agents, many providers | Cairn does not ship a chat app or multi-user workspace |
-| [Onyx](https://github.com/onyx-dot-app/onyx) | 50+ connectors, permissions, agents, self-host | Cairn indexes files and Git, not a connector zoo |
-| [R2R](https://github.com/SciPhi-AI/R2R) | RAG API, hybrid search, knowledge graphs, agentic research | Cairn's differentiator is the built-in CI eval gate |
-| [pgEdge RAG Server](https://github.com/pgEdge/pgedge-rag-server) | Go RAG API on Postgres/pgvector, hybrid search, SSE | Cairn adds ingest of docs/Git plus a first-class eval gate |
-| [WeKnora](https://github.com/Tencent/WeKnora) | Knowledge framework with RAG, agents, wiki, many sources | Cairn is narrower: cited answers and regression tests |
-| [Ragas](https://github.com/vibrantlabsai/ragas) | Python metrics and test-set generation for LLM apps | Cairn is the server plus a deterministic gate; export exists for Ragas |
-| [DeepEval](https://github.com/confident-ai/deepeval) | Python LLM evals and unit-test style assertions | Cairn gates retrieval/citation metrics without requiring Python |
-| [promptfoo](https://github.com/promptfoo/promptfoo) | Prompt/model evals and red teaming | Cairn evaluates this RAG server's own retrieval and citations |
-
 ## Features
 
 - Ingest Markdown, text, HTML, text PDFs, directories, and Git URLs with SSRF checks
