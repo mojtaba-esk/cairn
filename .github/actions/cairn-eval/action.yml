@@ -1,0 +1,17 @@
+name: cairn-eval
+description: Run Cairn eval and gate the result
+inputs:
+  set:
+    required: false
+    default: eval/set.yaml
+  mode:
+    required: false
+    default: live
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        mkdir -p eval/runs
+        go run ./cmd/cairn eval run -f "${{ inputs.set }}" --mode "${{ inputs.mode }}" -o eval/runs/latest.json
+        go run ./cmd/cairn eval gate eval/runs/latest.json --config eval/cairn.eval.yaml

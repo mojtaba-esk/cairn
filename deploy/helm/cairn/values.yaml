@@ -1,0 +1,12 @@
+replicaCount: 1
+image:
+  repository: cairn
+  tag: dev
+  pullPolicy: IfNotPresent
+service:
+  port: 8080
+database:
+  url: postgres://cairn:cairn@cairn-postgres:5432/cairn?sslmode=disable
+postgres:
+  enabled: true
+  image: pgvector/pgvector:pg16

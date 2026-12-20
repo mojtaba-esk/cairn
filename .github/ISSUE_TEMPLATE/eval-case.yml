@@ -1,0 +1,16 @@
+name: Eval case
+description: Contribute a golden-set question
+labels: [eval]
+body:
+  - type: input
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true
+  - type: textarea
+    id: expect
+    attributes:
+      label: Expected sources and checks
+    validations:
+      required: true

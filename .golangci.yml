@@ -1,0 +1,54 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - revive
+    - errorlint
+    - contextcheck
+    - unused
+    - ineffassign
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
+      - path: internal/config/config.go
+        linters:
+          - gosec
+      - path: internal/eval/
+        linters:
+          - gosec
+      - path: internal/ingest/ingest.go
+        linters:
+          - gosec
+      - path: cmd/cairn/main.go
+        linters:
+          - gosec
+      - path: internal/api/api.go
+        linters:
+          - gosec
+      - path: internal/provider/fake.go
+        linters:
+          - gosec
+  settings:
+    revive:
+      rules:
+        - name: unused-parameter
+          disabled: true
+        - name: exported
+          arguments:
+            - disableStutteringCheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
