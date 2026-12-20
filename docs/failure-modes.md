@@ -8,3 +8,6 @@
 | Oversize context | Hits are packed until the token budget is exhausted. |
 | Database down | `/readyz` fails. API handlers that need the store return errors. |
 | Embedding fingerprint mismatch | Search/ask return an error telling the operator to run `cairn reindex`. |
+| Secret found on ingest | Default `redact` indexes masked text. `skip` marks the file failed and continues. `fail` aborts the ingest. Error text does not include the secret. |
+| Binary or gitignored file | Binary files are marked failed. `.gitignore` matches are counted in `ignored=` and are not indexed. |
+| Rate limit exceeded | Authenticated requests over `auth.rate_rps` return 429. |

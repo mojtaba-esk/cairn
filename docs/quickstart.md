@@ -24,9 +24,11 @@ export CAIRN_DATABASE_URL=postgres://cairn:cairn@localhost:5433/cairn?sslmode=di
 4. Run the demo:
 
 ```bash
-./bin/cairn demo
+make demo
 ```
 
 Default providers are `fake` so the quickstart works without API keys. Point `embed` and `chat` at Ollama or an OpenAI-compatible server for real models.
 
-If `migrate up` reports an embedding dimension mismatch, the Compose volume still holds an index from another model. Run `./bin/cairn doctor`, then `./bin/cairn reindex`, then ingest again. `make demo` uses `eval/ci.yaml` and ignores a local `cairn.yaml`.
+The CLI default config path is `cairn.yaml`. If that gitignored file exists, `./bin/cairn demo` uses it. `make demo` passes `--config eval/ci.yaml` and uses the isolated `cairn_ci` database.
+
+If `migrate up` reports an embedding dimension mismatch, the Compose volume still holds an index from another model. Run `./bin/cairn doctor`, then `./bin/cairn reindex`, then ingest again. `cairn init` writes a starter config.

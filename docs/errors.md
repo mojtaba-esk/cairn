@@ -18,5 +18,7 @@ Each common failure names the cause and the fix.
 | API key lacks scope | Use a key with `read`, `ingest`, or `admin` |
 | File exceeds `max_file_bytes` | Raise the limit or split the file |
 | `cairn.yaml` already exists | `cairn init --force` or edit the file |
+| Secrets detected | Change `ingest.secrets_mode`, or remove the secret from the source file |
+| Rate limited | Retry after the per-key bucket refills, or raise `auth.rate_rps` |
 
 `cairn doctor` prints the same class of fix for live dependency checks.

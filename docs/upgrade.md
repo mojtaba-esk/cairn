@@ -6,7 +6,7 @@
 2. Back up Postgres with `scripts/backup.sh`.
 3. Install the new binary.
 4. Run `cairn migrate up`.
-5. If `chunk.IndexVersion` changed, run `cairn ingest` on each source so documents rechunk.
+5. If `chunk.IndexVersion` changed, run `cairn ingest` on each source so documents rechunk. Current `IndexVersion` is `3`.
 6. If embedding provider, model, or dimension changed, run `cairn reindex` and ingest again.
 7. Start `cairn serve`. Interrupted ingest runs from a crash are marked `interrupted`; re-run ingest. Files already indexed with the same content hash are skipped.
 
