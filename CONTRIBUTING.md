@@ -8,7 +8,7 @@
 
 ## Workflow
 
-- Keep packages aligned with the layout in `docs/PLAN.md` and `docs/architecture.md`.
+- Keep packages aligned with the layout in `docs/architecture.md`.
 - Add tests with the change.
 - Do not commit secrets.
 - Use conventional commit prefixes: `feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`.

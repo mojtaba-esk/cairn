@@ -26,11 +26,13 @@ cairn.yaml
 /docs/site/dist/
 /docs/site/.astro/
 
-# Local agent / editor context (do not publish)
-.cursor/
-AGENTS.md
+# Private review notes, AI context, instructions, memories
+/local/
+/AGENTS.md
+/.cursor
 CAIRN_BUILD_BRIEF.md
 docs/BUILD_BRIEF.md
+docs/PLAN.md
 memory-bank/
 .clinerules
 
