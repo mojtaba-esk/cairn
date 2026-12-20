@@ -1,0 +1,18 @@
+# Deployment
+
+## Compose
+
+`docker compose -f deploy/docker-compose.yml up --build` starts Postgres and Cairn. Add `--profile ollama` for a local Ollama container.
+
+## Helm
+
+```bash
+helm template cairn deploy/helm/cairn
+helm upgrade --install cairn deploy/helm/cairn
+```
+
+The chart can run an in-cluster pgvector Postgres or point `database.url` at an external database.
+
+## Bare metal
+
+Run `cairn migrate up` then `cairn serve` with `cairn.yaml` and env secrets.

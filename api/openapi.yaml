@@ -1,0 +1,210 @@
+openapi: 3.1.0
+info:
+  title: Cairn API
+  version: 0.1.0
+  description: Self-hosted RAG server with a built-in eval gate.
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      responses:
+        "200":
+          description: Alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+  /readyz:
+    get:
+      operationId: readyz
+      responses:
+        "200":
+          description: Ready
+        "503":
+          description: Not ready
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /metrics:
+    get:
+      operationId: metrics
+      responses:
+        "200":
+          description: Prometheus metrics
+  /v1/sources:
+    get:
+      operationId: listSources
+      responses:
+        "200":
+          description: Sources
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sources:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Source"
+    post:
+      operationId: createSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, uri]
+              properties:
+                kind: { type: string }
+                uri: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/Problem"
+  /v1/sources/{id}:
+    delete:
+      operationId: deleteSource
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          $ref: "#/components/responses/Problem"
+  /v1/sources/{id}/ingest:
+    post:
+      operationId: ingestSource
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run_id: { type: string }
+  /v1/ingest/runs/{id}:
+    get:
+      operationId: getIngestRun
+      parameters:
+        - $ref: "#/components/parameters/ID"
+      responses:
+        "200":
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestRun"
+  /v1/search:
+    post:
+      operationId: search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string }
+      responses:
+        "200":
+          description: Hits
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hits:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Hit"
+  /v1/ask:
+    post:
+      operationId: ask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string }
+                stream: { type: boolean }
+                debug: { type: boolean }
+      responses:
+        "200":
+          description: Answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AskResponse"
+components:
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Problem:
+      description: RFC 9457 problem
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+    Source:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        uri: { type: string }
+        embedding_fingerprint: { type: string }
+    IngestRun:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string }
+        error: { type: string }
+    Hit:
+      type: object
+      properties:
+        chunk_id: { type: string }
+        path: { type: string }
+        heading: { type: array, items: { type: string } }
+        lines:
+          type: array
+          items: { type: integer }
+        score: { type: number }
+        source: { type: string }
+        text: { type: string }
+    AskResponse:
+      type: object
+      properties:
+        answer: { type: string }
+        citations: { type: array, items: { type: object } }
+        abstained: { type: boolean }
+        usage: { type: object }
+        trace_id: { type: string }

@@ -1,0 +1,4 @@
+Queue drain
+
+To drain the email queue, pause producers, wait for depth zero, then resume.
+The drain command is `mailq drain --wait`.

@@ -1,0 +1,38 @@
+{{- if .Values.postgres.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cairn-postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cairn-postgres
+  template:
+    metadata:
+      labels:
+        app: cairn-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          env:
+            - name: POSTGRES_USER
+              value: cairn
+            - name: POSTGRES_PASSWORD
+              value: cairn
+            - name: POSTGRES_DB
+              value: cairn
+          ports:
+            - containerPort: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cairn-postgres
+spec:
+  selector:
+    app: cairn-postgres
+  ports:
+    - port: 5432
+{{- end }}
