@@ -74,7 +74,6 @@ Published scale and profile numbers live in [docs/performance.md](docs/performan
 - [GitHub Action](docs/action.md)
 - [Starter](examples/starter/README.md)
 - [Results](docs/results/README.md)
-- [Celestia trial](docs/results/campaign-3-celestia/README.md)
 - [Demo transcript](docs/results/demo-transcript.txt)
 - [Golden sets](docs/golden-set.md)
 - [Snapshots](docs/snapshots.md)

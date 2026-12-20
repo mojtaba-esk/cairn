@@ -13,8 +13,7 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 - `cairn init` wizard, optional `/ui` debug page, graceful shutdown, ingest interrupt/resume, backup/restore scripts, and operator error docs.
 - Embedding cache, batched embedding with sequential document writes, optional pprof, and published scale measurements in `docs/results/`.
 - Ingest secret scan (`redact` / `skip` / `fail`), audit log, key-rotation hash replacement, expanded fuzz targets, and supply-chain CI checks.
-- Install notes, Action docs, an in-repo starter, a Starlight docs build, and a demo transcript script. Public install paths that need a published release remain unverified.
-- Celestia local-node trial notes in `docs/results/campaign-3-celestia/`. Golden-set cases stay unreviewed, so no campaign 3 metrics are published. No `v0.2.0` tag was created.
+- Install notes, Action docs, an in-repo starter, a Starlight docs build, and a demo transcript script. Public install paths that need a published release remain unverified. No `v0.2.0` tag was created.
 
 ### Changed
 
