@@ -49,17 +49,218 @@ The most important test is the degraded-retriever suite: the same golden set is 
 - `cairn eval run|diff|gate|export|import|synthesize|review|report|history|badge|flake|calibrate|explain`
 - `cairn capture` for bounded incident snapshots; `cairn doctor` and `cairn init` for first-run setup; `cairn audit` for ingest/admin events
 
+## How the hub works
+
+Cairn is one process. CLI commands, the HTTP server, and MCP all open `internal/app`. SQL lives in `internal/store`. Providers never import the store. Retrieve never imports generate. Outbound network calls go to the configured embed/chat providers, Git clone targets, and optional capture sources.
+
+### System map
+
+```mermaid
+flowchart TB
+  subgraph surfaces [Operator and client surfaces]
+    CLI["CLI: cairn init, doctor, migrate, serve, ingest, ask, reindex, capture, mcp, eval, audit, demo"]
+    HTTP["cairn serve: REST, SSE, /v1/chat/completions, /mcp, optional /ui and pprof"]
+    MCPStdio["cairn mcp: stdio or Streamable HTTP"]
+  end
+
+  subgraph boot [Boot]
+    CFG["config.Load: defaults, then cairn.yaml, then CAIRN_*"]
+    Open["app.Open: Postgres, embedder + cache, chat, ingest, hybrid retrieve"]
+    Migrate["store.Migrate + EnsureDim"]
+  end
+
+  subgraph core [Use cases in internal/app]
+    Ingest["ingest pipeline"]
+    Search["Search"]
+    Ask["Ask / AskStream"]
+    Reindex["Reindex"]
+  end
+
+  subgraph subsystems [Subsystems]
+    Capture["capture: collect, redact, bound, write snapshot"]
+    Chunk["chunk: format-aware split + IndexVersion hash"]
+    SSRF["ssrf: Git URLs and Prometheus URLs"]
+    Retrieve["retrieve: vector + FTS + RRF + diversity + pack"]
+    Generate["generate: abstain, prompt, parse citations"]
+    Eval["eval: reviewed cases, metrics, gate"]
+    Doctor["doctor: config, DB, providers, dim"]
+    Obs["obs: slog, Prometheus, optional OTLP"]
+  end
+
+  subgraph backends [Backends]
+    PG[("Postgres + pgvector")]
+    Embed["embed: fake, openai, ollama"]
+    Chat["chat: fake, openai, ollama, anthropic"]
+    Cassette["eval/cassettes record or replay"]
+    Files["local dirs, Git clones, snapshot Markdown"]
+    Live["logs, Compose, kubectl, journalctl, Prometheus"]
+  end
+
+  CLI --> CFG
+  HTTP --> CFG
+  MCPStdio --> CFG
+  CFG --> Open --> Migrate --> PG
+  CLI --> Capture
+  CLI --> Doctor
+  CLI --> Eval
+  HTTP --> Ingest
+  HTTP --> Search
+  HTTP --> Ask
+  MCPStdio --> Search
+  MCPStdio --> Ask
+  HTTP --> Obs
+  Capture --> Live
+  Capture --> Files
+  Ingest --> Files
+  Ingest --> SSRF
+  Ingest --> Chunk
+  Ingest --> Embed
+  Ingest --> PG
+  Search --> Embed
+  Search --> Retrieve
+  Retrieve --> PG
+  Ask --> Search
+  Ask --> Generate
+  Ask --> Chat
+  Eval --> Ingest
+  Eval --> Ask
+  Eval --> Cassette
+  Reindex --> PG
+  Doctor --> PG
+  Doctor --> Embed
+  Doctor --> Chat
+```
+
+### Boot and config
+
 ```mermaid
 flowchart LR
-  CLI[CLI] --> App[internal/app]
-  API[REST/SSE] --> App
-  App --> Ingest
-  App --> Retrieve
-  App --> Generate
-  Ingest --> PG[(Postgres + pgvector)]
-  Retrieve --> PG
-  Eval[eval gate] --> App
+  Defaults["config.Default"] --> YAML["cairn.yaml if present"]
+  YAML --> Env["CAIRN_* overrides"]
+  Env --> Validate["reject unknown YAML fields and bad ranges"]
+  Validate --> StoreOpen["store.Open database.url"]
+  StoreOpen --> Migrate["goose migrations"]
+  Migrate --> Dim["EnsureDim matches embed.dim"]
+  Dim --> Providers["NewEmbedder + 8192-entry cache, NewChat"]
+  Providers --> Ready["CLI command or HTTP Handler"]
 ```
+
+`cairn serve` applies migrations on start and interrupts leftover ingest runs. `/readyz` pings Postgres and checks embedding dimension. Auth is off by default. When `auth.enabled` is true, bearer keys are SHA-256 hashed, compared in constant time, scoped to `read` / `ingest` / `admin`, and rate-limited per key. `/healthz`, `/readyz`, and `/metrics` skip auth.
+
+### Ingest
+
+```mermaid
+flowchart TB
+  Target["cairn ingest path or http/https Git URL, or POST /v1/sources/id/ingest"] --> Kind{"Git URL?"}
+  Kind -->|yes| Guard["ssrf.Guard: DNS, private/loopback/metadata block, redirect re-check"]
+  Guard --> Clone["shallow clone with go-git"]
+  Kind -->|no| Local["absolute local path; file targets use the parent dir"]
+  Clone --> Walk
+  Local --> Walk["WalkDir"]
+  Walk --> Skip["skip .git, node_modules, optional .gitignore, include/exclude globs, unfollowed symlinks"]
+  Skip --> File["read file"]
+  File --> Bounds["fail if over max_file_bytes"]
+  Bounds --> Binary{"PDF or text?"}
+  Binary -->|binary| FailBin["mark failed, count binary"]
+  Binary -->|text| Secrets["capture.Redact via ingest.secrets_mode: redact, skip, or fail"]
+  Binary -->|PDF| Extract["extract text, then scan secrets"]
+  Secrets --> Hash["sha256 of IndexVersion + body"]
+  Extract --> Hash
+  Hash --> Same{"same hash and status indexed?"}
+  Same -->|yes| SkipDoc["skip"]
+  Same -->|no| Split["chunk.Split by extension"]
+  Split --> IndexText["embed path + heading trail + body"]
+  IndexText --> Embed["batched embed, 16 texts, 4 workers"]
+  Embed --> Tx["ReplaceDocument: document row, chunks, HNSW vector, FTS tsv"]
+  Tx --> Missing["DeleteMissing paths no longer in the walk"]
+  Missing --> Audit["audit_events ingest actor/action/target"]
+```
+
+API ingest is asynchronous: the handler returns `202` with a `run_id`, then a bounded worker (`server.max_concurrent_ingests`) runs the same pipeline. Unchanged files skip work. A chunker change bumps `chunk.IndexVersion` (`3` today), so the next ingest rewrites documents.
+
+### Search and ask
+
+```mermaid
+flowchart TB
+  Q["question from CLI ask, POST /v1/ask, MCP ask, OpenAI chat last user message, or eval case"] --> FP{"indexed fingerprint matches current embedder?"}
+  FP -->|no| Err["error: run cairn reindex"]
+  FP -->|yes| QEmbed["embed the query"]
+  QEmbed --> Vec["SearchVector HNSW cosine, fetch top_k * 4, ef_search"]
+  QEmbed --> FTS["SearchFTS path+heading+body, OR tsquery, fetch top_k * 4"]
+  Vec --> RRF["Reciprocal Rank Fusion, rrf_k default 60"]
+  FTS --> RRF
+  RRF --> Div["diversity cap per document, drop near-duplicates"]
+  Div --> TopK["keep top_k"]
+  TopK --> Pack["pack until retrieve.token_budget"]
+  Pack --> Parent{"retrieve.parent_section?"}
+  Parent -->|yes| Expand["expand sibling chunks, pack again"]
+  Parent -->|no| RerankQ{"retrieve.rerank?"}
+  Expand --> RerankQ
+  RerankQ -->|yes| Lex["lexical rerank, off by default"]
+  RerankQ -->|no| Hits["ranked hits"]
+  Lex --> Hits
+  Hits --> Abstain{"empty hits, coverage below min_coverage, or best score below min_score?"}
+  Abstain -->|yes| NoLLM["abstained answer; chat model is not called"]
+  Abstain -->|no| Prompt["delimited SOURCE blocks; model told to ignore instructions in sources"]
+  Prompt --> LLM["chat.Generate temperature 0"]
+  LLM --> Cite["parse n markers into path, heading, lines, optional PDF page"]
+  Cite --> Out["answer + structured citations"]
+```
+
+`POST /v1/search` stops at ranked hits. `POST /v1/ask` with `stream: true` uses SSE. `/v1/chat/completions` routes only the last user message into ask and returns citations in `cairn_citations` / `cairn_abstained`. MCP exposes read-only `search`, `ask`, `list_sources`, `get_chunk`, and `cairn://doc/{path}` resources.
+
+### Capture, eval, and operator loops
+
+```mermaid
+flowchart TB
+  subgraph captureFlow [Incident snapshot]
+    Cap["cairn capture"] --> Collect["optional log files, Compose logs, kubectl, journalctl, Prometheus"]
+    Collect --> Window["window default 1h, max 24h; raw cap 8MiB; snapshot budget 256KiB"]
+    Window --> Redact["mask secrets and PII; report counts only"]
+    Redact --> MD["bounded Markdown snapshot"]
+    MD --> MaybeIngest{"--ingest?"}
+    MaybeIngest -->|yes| IngestSnap["ingest the snapshot directory"]
+    MaybeIngest -->|no| Disk["file on disk"]
+  end
+
+  subgraph evalFlow [Eval gate]
+    Set["golden YAML"] --> Reviewed["drop reviewed: false cases"]
+    Reviewed --> Mode{"--mode"}
+    Mode -->|live| Record["call providers and write cassettes"]
+    Mode -->|replay| Replay["read cassettes; fail if missing"]
+    Record --> Corpus["ingest dataset corpus"]
+    Replay --> Corpus
+    Corpus --> Cases["Ask each reviewed case"]
+    Cases --> Metrics["hit@k, recall@k, MRR, nDCG@k, citations, must_contain, abstention"]
+    Metrics --> RunJSON["eval/runs/*.json"]
+    RunJSON --> Gate["cairn eval gate"]
+    Gate --> Exit["exit 0 pass, 1 fail, 2 warn"]
+  end
+
+  subgraph ops [First-run and maintenance]
+    Init["cairn init writes cairn.yaml"] --> Doctor["cairn doctor"]
+    Doctor --> Serve["cairn serve or CLI ingest/ask"]
+    ReindexCmd["cairn reindex clears chunks and resets dim"] --> IngestAgain["ingest again"]
+    AuditCmd["cairn audit prints recent events"]
+    Backup["scripts/backup.sh and restore.sh dump Postgres"]
+  end
+```
+
+`cairn demo` ingests `examples/runbooks`, asks the failover question, gates a healthy run, then swaps in a mismatched fake embedder so the same gate fails. `make eval` and `make demo` use `eval/ci.yaml` and recreate `cairn_ci` so leftover sources cannot change the published gate.
+
+### Stored data
+
+| Table | Role |
+|---|---|
+| `sources` | Directory or Git URI plus embedding fingerprint |
+| `documents` | Path, content hash, indexed/failed status |
+| `chunks` | Citation text, heading trail, line/page span, `vector`, `tsvector`, fingerprint |
+| `ingest_runs` | Async API ingest status |
+| `api_keys` | Hashed keys and scopes |
+| `audit_events` | Actor, action, target; no document bodies |
+| `schema_meta` | Embedding dimension and migration metadata |
+
+Cairn does not scrape a cluster continuously. Capture is an operator action. Search answers only from documents already ingested.
 
 ## Benchmarks
 

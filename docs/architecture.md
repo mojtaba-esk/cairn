@@ -2,7 +2,9 @@
 
 `cmd/cairn` is a thin CLI. Use-cases live in `internal/app`. SQL lives in `internal/store`. Providers never import the store. Retrieve never imports generate.
 
-Ingest walks files, honors include/exclude globs and `.gitignore`, skips unchanged hashes, scans for secrets, chunks, embeds, and replaces chunks in one transaction.
+The README section [How the hub works](../README.md#how-the-hub-works) is the detailed map of surfaces, boot, ingest, retrieval, ask, capture, eval, and stored tables.
+
+Ingest walks files, honors include/exclude globs and `.gitignore`, skips unchanged hashes, scans for secrets, chunks, embeds path plus heading plus body, and replaces chunks in one transaction.
 
 Search embeds the query, runs vector and FTS top-K, fuses with RRF, applies diversity and a token budget.
 
