@@ -17,7 +17,7 @@ jobs:
         with:
           version: v2.16.0
       - name: Format
-        run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './docs/site/*'))"
+        run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './local/*'))"
       - name: Unit
         run: go test -short -race -count=1 ./cmd/cairn ./internal/...
       - name: Integration
@@ -49,15 +49,6 @@ jobs:
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --redact --no-banner --no-git --config .gitleaks.toml
       - name: Reproducible build
         run: sh scripts/repro-build.sh
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-      - name: Build docs site
-        run: make docs
   image:
     runs-on: ubuntu-latest
     steps:

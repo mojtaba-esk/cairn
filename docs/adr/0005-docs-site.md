@@ -1,7 +1,8 @@
 # ADR 0005: Documentation site
 
-- **Status:** Accepted
+- **Status:** Deferred
 - **Date:** 2026-12-20
+- **Updated:** 2026-12-24
 
 ## Context
 
@@ -16,9 +17,10 @@ Starting a new docs site on Material would create a migration during Cairn’s f
 
 ## Decision
 
-Build the docs site with **Astro Starlight**. Source Markdown stays in `docs/`. Config/CLI reference pages are generated into the site so they cannot drift. API reference is rendered from `api/openapi.yaml`.
+Public documentation is Markdown in `docs/`. README links to those files. A generated HTML docs site can be added later. If that happens, Astro Starlight remains the preferred generator, with Zensical as the fallback.
 
 ## Consequences
 
-- Docs builds need Node.js in the `make docs` target and in the docs CI job. The Go binary and server runtime do not.
-- If Starlight is rejected, the fallback is Zensical, accepting 0.x risk, not Material.
+- Building or running Cairn does not need Node.js.
+- Contributors read and edit `docs/*.md` in the repository.
+- A hosted docs URL is later work. See `docs/ROADMAP.md`.

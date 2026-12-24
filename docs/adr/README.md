@@ -8,7 +8,7 @@ Accepted ADRs for Cairn (plan approved with defaults on 2026-12-20).
 | [0002](0002-stack.md) | Core stack | Go 1.27, `net/http`, cobra, pgx, slog; pin versions when added |
 | [0003](0003-sql-access.md) | SQL access | Hand-written SQL with pgx; no ORM, no sqlc in v0.1 |
 | [0004](0004-migrations.md) | Migrations | goose v3, embedded SQL, `cairn migrate` |
-| [0005](0005-docs-site.md) | Documentation site | Astro Starlight (MkDocs Material is EOL 2027-05-05) |
+| [0005](0005-docs-site.md) | Documentation site | Deferred. Public docs are Markdown in `docs/` |
 | [0006](0006-pdf-library.md) | PDF text extraction | `ledongthuc/pdf`; text PDFs only |
 | [0007](0007-cli.md) | CLI framework | cobra |
 | [0008](0008-fts-language.md) | Full-text search language | Default `simple`, configurable |

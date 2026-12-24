@@ -58,11 +58,11 @@ lint:
 	$(GOLANGCI) run ./...
 
 fmt:
-	gofmt -w $$(find . -name '*.go' -not -path './docs/site/*')
-	goimports -w $$(find . -name '*.go' -not -path './docs/site/*')
+	gofmt -w $$(find . -name '*.go' -not -path './local/*')
+	goimports -w $$(find . -name '*.go' -not -path './local/*')
 
 fmt-check:
-	@test -z "$$(gofmt -l $$(find . -name '*.go' -not -path './docs/site/*'))"
+	@test -z "$$(gofmt -l $$(find . -name '*.go' -not -path './local/*'))"
 
 vuln:
 	govulncheck ./...
@@ -74,9 +74,9 @@ bench:
 	$(GO) test -bench=. -benchmem -count=1 ./internal/chunk ./internal/retrieve ./internal/eval | tee bench.txt
 
 docs:
-	@echo "Docs source is in docs/. Starlight site lives in docs/site when Node is available."
+	@echo "Docs are Markdown in docs/."
 	@test -d docs
-	@if [ -f docs/site/package.json ]; then sh scripts/docs-sync.sh && cd docs/site && npm ci && npm run build; fi
+	@if [ -f local/docs/build.sh ]; then sh local/docs/build.sh; fi
 
 docker:
 	docker build -t cairn:dev -f deploy/Dockerfile .

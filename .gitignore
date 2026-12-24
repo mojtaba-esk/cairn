@@ -22,11 +22,6 @@ cairn.yaml
 /eval/cassettes-ollama/
 *.cassette.tmp
 
-# Docs site
-/docs/site/node_modules/
-/docs/site/dist/
-/docs/site/.astro/
-
 # Private review notes, AI context, instructions, memories
 /local/
 /AGENTS.md
