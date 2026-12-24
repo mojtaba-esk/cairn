@@ -24,3 +24,4 @@ Cairn v0.1 focuses on a single-binary RAG server with a CI eval gate. The items 
 - Additional reranker implementations
 - Human-labeled judge calibration reports
 - Windows packaging polish
+- Hosted HTML docs site generated from `docs/`

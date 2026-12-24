@@ -13,7 +13,7 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 - `cairn init` wizard, optional `/ui` debug page, graceful shutdown, ingest interrupt/resume, backup/restore scripts, and operator error docs.
 - Embedding cache, batched embedding with sequential document writes, optional pprof, and published scale measurements in `docs/results/`.
 - Ingest secret scan (`redact` / `skip` / `fail`), audit log, key-rotation hash replacement, expanded fuzz targets, and supply-chain CI checks.
-- Install notes, Action docs, an in-repo starter, a Starlight docs build, and a demo transcript script. Public install paths that need a published release remain unverified. No `v0.2.0` tag was created.
+- Install notes, Action docs, an in-repo starter, and a demo transcript script. Public install paths that need a published release remain unverified. No `v0.2.0` tag was created.
 - `cairn console` interactive prompt and `cairn web` / `cairn serve --ui` browser UI. One-shot `cairn ingest` and `cairn ask` stay the default.
 - Console and web walkthrough in `docs/console.md`, using the in-repo `examples/runbooks` corpus.
 - `/ui` is a chat-style operator page: Enter asks, markdown answers, citation cards, dark mode, and live searching/writing status.
@@ -28,6 +28,7 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 - HTTP directory ingest is jailed to `ingest.allowed_roots`. Default listen address is `127.0.0.1:8080`. SSE write timeout default is `0`. Capture `--ingest` indexes only the snapshot file.
 - README keeps one hub overview diagram. Detailed flowcharts live on the architecture, ingest, eval, and snapshot pages. README shows web chat screenshots from the runbooks example.
 - Config tests ignore leftover provider API keys in the shell.
+- Public documentation is Markdown in `docs/`. A hosted HTML docs site is deferred.
 - `cairn eval export --format ragas-jsonl` now writes current Ragas fields (`user_input`, `reference`). Use `--format ragas-legacy-jsonl` for the previous `question` / `ground_truth` shape. Legacy files still import.
 - `POST /v1/ask` with `stream: true` emits `status` events before tokens. Ask and chat-completions skip the buffering request timeout so SSE can flush.
 - SSE ask and chat streams send `: ping` comments while the model is working, so Firefox does not drop the idle connection.

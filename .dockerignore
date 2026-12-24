@@ -2,8 +2,6 @@
 bin
 dist
 local
-docs/site/node_modules
-docs/site/dist
 **/*_test.go
 eval/runs
 cairn.yaml
