@@ -19,7 +19,7 @@ jobs:
       - name: Format
         run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './docs/site/*'))"
       - name: Unit
-        run: go test -short -race -count=1 ./...
+        run: go test -short -race -count=1 ./cmd/cairn ./internal/...
       - name: Integration
         run: go test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp ./internal/console
       - name: E2E

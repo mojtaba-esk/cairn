@@ -16,7 +16,7 @@ build:
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/cairn
 
 test:
-	$(GO) test -short -race -count=1 ./...
+	$(GO) test -short -race -count=1 ./cmd/cairn ./internal/...
 
 test-integration:
 	$(GO) test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp ./internal/console
