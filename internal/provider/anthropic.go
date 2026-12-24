@@ -15,14 +15,17 @@ type AnthropicChat struct {
 	Model  string
 }
 
-// NewAnthropicChat constructs an Anthropic chat client.
-func NewAnthropicChat(apiKey, model string, timeout time.Duration) AnthropicChat {
+// NewAnthropicChat constructs an Anthropic chat client. An empty base uses the official API.
+func NewAnthropicChat(base, apiKey, model string, timeout time.Duration) AnthropicChat {
 	opts := []option.RequestOption{}
 	if apiKey != "" {
 		opts = append(opts, option.WithAPIKey(apiKey))
 	}
 	if timeout > 0 {
 		opts = append(opts, option.WithRequestTimeout(timeout))
+	}
+	if base != "" {
+		opts = append(opts, option.WithBaseURL(base))
 	}
 	return AnthropicChat{client: anthropic.NewClient(opts...), Model: model}
 }

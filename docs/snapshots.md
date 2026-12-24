@@ -22,6 +22,19 @@ Secrets and PII are masked before anything is written: API keys, bearer tokens, 
 
 Front matter records system, version, window, severity, and tool. Sections cover symptom, resolution notes, redaction counts, error signatures, representative excerpts, metric summaries, and optional config diffs.
 
+## Capture flow
+
+```mermaid
+flowchart TB
+  Cap["cairn capture"] --> Collect["optional log files, Compose logs, kubectl, journalctl, Prometheus"]
+  Collect --> Window["window default 1h, max 24h; raw cap 8MiB; snapshot budget 256KiB"]
+  Window --> Redact["mask secrets and PII; report counts only"]
+  Redact --> MD["bounded Markdown snapshot"]
+  MD --> MaybeIngest{"--ingest?"}
+  MaybeIngest -->|yes| IngestSnap["ingest the snapshot directory"]
+  MaybeIngest -->|no| Disk["file on disk"]
+```
+
 ## Ingest
 
 ```bash
@@ -29,7 +42,7 @@ Front matter records system, version, window, severity, and tool. Sections cover
   --log-file /var/log/checkout.log --out var/snapshots/checkout.md --ingest
 ```
 
-`--ingest` indexes the snapshot directory. Search then answers from the captured evidence.
+`--ingest` copies the snapshot into a dedicated `*-ingest` directory next to `--out` and indexes only that directory. Search then answers from the captured evidence.
 
 ## Limits
 

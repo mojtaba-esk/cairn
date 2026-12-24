@@ -39,7 +39,8 @@ func TestIngestGoYAMLGitignoreIdempotent(t *testing.T) {
 	mustWrite(".gitignore", "secret.md\n")
 	mustWrite("secret.md", "# Secret\n\ndo not index me\n")
 	mustWrite("promote.go", "package db\n\n// Promote runs pg_promote on the replica.\nfunc Promote() string { return \"pg_promote\" }\n")
-	mustWrite("cairn.yaml", "database:\n  host: pay-db-1\n")
+	mustWrite("app.yaml", "database:\n  host: pay-db-1\n")
+	mustWrite("cairn.yaml", "database:\n  host: secret-db\n")
 	mustWrite("blob.md", string([]byte{'#', ' ', 'x', 0, 'y'}))
 
 	first, err := a.IngestPath(ctx, dir)
@@ -48,6 +49,15 @@ func TestIngestGoYAMLGitignoreIdempotent(t *testing.T) {
 	}
 	if first.Indexed < 2 {
 		t.Fatalf("indexed %+v", first)
+	}
+	cfgHits, err := a.Search(ctx, "secret-db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range cfgHits {
+		if h.Path == "cairn.yaml" {
+			t.Fatal("cairn.yaml was indexed")
+		}
 	}
 	if first.Ignored == 0 {
 		t.Fatalf("expected gitignore skip, got %+v", first)

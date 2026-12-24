@@ -4,7 +4,7 @@ Cairn v0.1 focuses on a single-binary RAG server with a CI eval gate. The items 
 
 ## Explicitly out of scope
 
-- Web UI beyond the optional read-only `/ui` debug page.
+- Multi-user chat product with SSO. Local `cairn web` and `cairn console` are operator surfaces, not a hosted chat service.
 - Multi-tenancy
 - OCR and scanned PDFs
 - GraphRAG
@@ -18,6 +18,8 @@ Cairn v0.1 focuses on a single-binary RAG server with a CI eval gate. The items 
 
 ## Possible later work
 
+- Optional `source_id` filter on search and ask
+- HMAC-peppered API keys and a `cairn keys generate` command
 - Exact tokenizer behind the existing `TokenCounter` interface
 - Additional reranker implementations
 - Human-labeled judge calibration reports

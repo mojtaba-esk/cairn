@@ -138,6 +138,11 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 		if d.Type()&os.ModeSymlink != 0 && !p.Config.Ingest.FollowSymlinks {
 			return nil
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			if _, err := ConfineFile(root, pName); err != nil {
+				return nil
+			}
+		}
 		rel, err := filepath.Rel(root, pName)
 		if err != nil {
 			return err
@@ -159,7 +164,7 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 	// Keep document write order stable so retrieval ties and HNSW inserts stay deterministic.
 	var mu sync.Mutex
 	for _, job := range jobs {
-		if err := p.ingestFile(ctx, src, job.abs, job.rel, &res, &mu); err != nil {
+		if err := p.ingestFile(ctx, src, root, job.abs, job.rel, &res, &mu); err != nil {
 			return res, err
 		}
 	}
@@ -182,7 +187,18 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 	return res, nil
 }
 
-func (p Pipeline) ingestFile(ctx context.Context, src store.Source, abs, relSlash string, res *Result, mu *sync.Mutex) error {
+func (p Pipeline) ingestFile(ctx context.Context, src store.Source, root, abs, relSlash string, res *Result, mu *sync.Mutex) error {
+	if p.Config.Ingest.FollowSymlinks {
+		real, err := ConfineFile(root, abs)
+		if err != nil {
+			_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, "", "symlink escapes ingest root")
+			mu.Lock()
+			res.Failed++
+			mu.Unlock()
+			return nil
+		}
+		abs = real
+	}
 	info, err := os.Stat(abs)
 	if err != nil {
 		return err
@@ -248,6 +264,19 @@ func (p Pipeline) ingestFile(ctx context.Context, src store.Source, abs, relSlas
 			text, _ := capture.Redact(chunks[i].Text)
 			chunks[i].Text = text
 		}
+		var after strings.Builder
+		for _, c := range chunks {
+			after.WriteString(c.Text)
+			after.WriteByte('\n')
+		}
+		if _, leftover := capture.Redact(after.String()); leftover.Total() > 0 {
+			_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, hash, "secrets detected across chunk boundaries")
+			mu.Lock()
+			res.Failed++
+			mu.Unlock()
+			return nil
+		}
+		_ = next
 	}
 	texts := make([]string, len(chunks))
 	for i, c := range chunks {

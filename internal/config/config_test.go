@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +55,18 @@ func TestInvalidEmbedDimEnv(t *testing.T) {
 	}
 }
 
+func TestProviderKeyFallback(t *testing.T) {
+	t.Setenv("OPENCODE_API_KEY", "oc-test")
+	t.Setenv("CAIRN_CHAT_PROVIDER", "opencode")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Chat.APIKey != "oc-test" {
+		t.Fatalf("chat key fallback failed")
+	}
+}
+
 func TestRedacted(t *testing.T) {
 	t.Parallel()
 	cfg := Default()
@@ -63,6 +76,9 @@ func TestRedacted(t *testing.T) {
 	r := cfg.Redacted()
 	if r.Embed.APIKey != "***" || r.Auth.Keys[0] != "***" || r.Auth.ScopedKeys[0].Key != "***" {
 		t.Fatalf("not redacted: %+v", r)
+	}
+	if strings.Contains(r.Database.URL, "cairn:cairn@") || !strings.Contains(r.Database.URL, "cairn:***@") {
+		t.Fatalf("database url not redacted: %s", r.Database.URL)
 	}
 }
 

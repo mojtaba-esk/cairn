@@ -18,7 +18,7 @@ type InitOptions struct {
 	Out            io.Writer
 }
 
-// Init writes a working config for fake, Ollama, OpenAI-compatible, or Anthropic setups.
+// Init writes a working config for fake, Ollama, OpenAI-compatible, Anthropic, or OpenCode setups.
 func Init(opt InitOptions) error {
 	if opt.In == nil {
 		opt.In = os.Stdin
@@ -34,7 +34,7 @@ func Init(opt InitOptions) error {
 	}
 	provider := strings.ToLower(strings.TrimSpace(opt.Provider))
 	if provider == "" && !opt.NonInteractive {
-		if _, err := fmt.Fprint(opt.Out, "Provider [fake|ollama|openai|anthropic] (default fake): "); err != nil {
+		if _, err := fmt.Fprint(opt.Out, "Provider [fake|ollama|openai|anthropic|opencode] (default fake): "); err != nil {
 			return err
 		}
 		sc := bufio.NewScanner(opt.In)
@@ -49,7 +49,7 @@ func Init(opt InitOptions) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(opt.Path, []byte(body), 0o644)
+	return os.WriteFile(opt.Path, []byte(body), 0o600)
 }
 
 func starterFor(provider string) (string, error) {
@@ -61,7 +61,7 @@ func starterFor(provider string) (string, error) {
 	case "ollama":
 		return `# Cairn Ollama configuration. Start Ollama and pull the models first.
 server:
-  addr: ":8080"
+  addr: "127.0.0.1:8080"
 database:
   url: postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
 embed:
@@ -77,9 +77,9 @@ retrieve:
   top_k: 5
 `, nil
 	case "openai":
-		return `# Cairn OpenAI-compatible configuration. Set CAIRN_EMBED_API_KEY and CAIRN_CHAT_API_KEY.
+		return `# Cairn OpenAI-compatible configuration. Set CAIRN_EMBED_API_KEY, CAIRN_CHAT_API_KEY, or OPENAI_API_KEY.
 server:
-  addr: ":8080"
+  addr: "127.0.0.1:8080"
 database:
   url: postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
 embed:
@@ -93,9 +93,9 @@ chat:
   base_url: https://api.openai.com/v1
 `, nil
 	case "anthropic":
-		return `# Cairn Anthropic chat with a local or OpenAI-compatible embedder. Set CAIRN_CHAT_API_KEY.
+		return `# Cairn Anthropic chat with a local or OpenAI-compatible embedder. Set CAIRN_CHAT_API_KEY or ANTHROPIC_API_KEY.
 server:
-  addr: ":8080"
+  addr: "127.0.0.1:8080"
 database:
   url: postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
 embed:
@@ -107,7 +107,24 @@ chat:
   provider: anthropic
   model: claude-sonnet-4-5
 `, nil
+	case "opencode":
+		return `# Cairn OpenCode chat with a local embedder. Set CAIRN_CHAT_API_KEY or OPENCODE_API_KEY.
+# OpenCode Go: set chat.base_url to https://opencode.ai/inference/go/openai/v1
+server:
+  addr: "127.0.0.1:8080"
+database:
+  url: postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
+embed:
+  provider: ollama
+  model: nomic-embed-text
+  dim: 768
+  base_url: http://127.0.0.1:11434
+chat:
+  provider: opencode
+  model: glm-5.3-flash
+  base_url: https://opencode.ai/inference/openai/v1
+`, nil
 	default:
-		return "", fmt.Errorf("unknown provider %q: use fake, ollama, openai, or anthropic", provider)
+		return "", fmt.Errorf("unknown provider %q: use fake, ollama, openai, anthropic, or opencode", provider)
 	}
 }

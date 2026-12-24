@@ -17,9 +17,15 @@ runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        CAIRN_EVAL_CONFIG: ${{ inputs.config }}
+        CAIRN_EVAL_SET: ${{ inputs.set }}
+        CAIRN_EVAL_MODE: ${{ inputs.mode }}
+        CAIRN_EVAL_GATE: ${{ inputs.gate }}
       run: |
         mkdir -p eval/runs eval/cassettes
-        go run ./cmd/cairn --config "${{ inputs.config }}" migrate up
-        go run ./cmd/cairn --config "${{ inputs.config }}" eval run -f "${{ inputs.set }}" --mode "${{ inputs.mode }}" -o eval/runs/latest.json
-        go run ./cmd/cairn --config "${{ inputs.config }}" eval gate eval/runs/latest.json --config "${{ inputs.gate }}"
+        go run ./cmd/cairn --config "$CAIRN_EVAL_CONFIG" migrate up
+        go run ./cmd/cairn --config "$CAIRN_EVAL_CONFIG" eval run -f "$CAIRN_EVAL_SET" --mode "$CAIRN_EVAL_MODE" -o eval/runs/latest.json
+        go run ./cmd/cairn --config "$CAIRN_EVAL_CONFIG" eval gate eval/runs/latest.json --config "$CAIRN_EVAL_GATE"
+
 

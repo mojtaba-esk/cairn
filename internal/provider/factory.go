@@ -35,7 +35,9 @@ func NewChat(cfg config.ProviderConfig) (Chat, error) {
 	case "ollama":
 		return NewOllamaChat(cfg.BaseURL, cfg.Model, timeout), nil
 	case "anthropic":
-		return NewAnthropicChat(cfg.APIKey, cfg.Model, timeout), nil
+		return NewAnthropicChat(cfg.BaseURL, cfg.APIKey, cfg.Model, timeout), nil
+	case "opencode":
+		return NewOpenCodeChat(cfg.BaseURL, cfg.APIKey, cfg.Model, timeout), nil
 	default:
 		return nil, fmt.Errorf("unknown chat provider %q", cfg.Provider)
 	}

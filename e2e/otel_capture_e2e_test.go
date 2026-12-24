@@ -96,12 +96,26 @@ func TestOTelDemoPaymentFailureCapture(t *testing.T) {
 }
 
 func frontendUp() bool {
-	resp, err := http.Get("http://127.0.0.1:8080/")
+	client := &http.Client{
+		Timeout: 2 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Get("http://127.0.0.1:8080/feature/api/read")
 	if err != nil {
 		return false
 	}
-	_ = resp.Body.Close()
-	return resp.StatusCode == 200
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return false
+	}
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return false
+	}
+	_, ok := body["flags"]
+	return ok
 }
 
 func setPaymentFailure(t *testing.T, base, variant string) {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/mojtaba-esk/cairn/internal/cairnmcp"
 	"github.com/mojtaba-esk/cairn/internal/capture"
 	"github.com/mojtaba-esk/cairn/internal/config"
+	"github.com/mojtaba-esk/cairn/internal/console"
 	"github.com/mojtaba-esk/cairn/internal/doctor"
 	"github.com/mojtaba-esk/cairn/internal/eval"
 	"github.com/mojtaba-esk/cairn/internal/obs"
@@ -66,6 +68,8 @@ func root() *cobra.Command {
 	cmd.AddCommand(captureCmd(&cfgPath))
 	cmd.AddCommand(mcpCmd(&cfgPath))
 	cmd.AddCommand(auditCmd(&cfgPath))
+	cmd.AddCommand(consoleCmd(&cfgPath))
+	cmd.AddCommand(webCmd(&cfgPath))
 	return cmd
 }
 
@@ -147,7 +151,7 @@ func captureCmd(cfgPath *string) *cobra.Command {
 					return fmt.Errorf("parse --until: %w", err)
 				}
 			}
-			col := capture.Collector{Guard: ssrf.Guard{}}
+			col := capture.Collector{Guard: ssrf.Guard{AllowPrivate: true}}
 			lines, metrics, err := col.Collect(cmd.Context(), req)
 			if err != nil {
 				return err
@@ -184,7 +188,11 @@ func captureCmd(cfgPath *string) *cobra.Command {
 				return err
 			}
 			defer a.Close()
-			res, err := a.IngestPath(cmd.Context(), filepathDir(out))
+			ingestDir, err := snapshotIngestDir(out)
+			if err != nil {
+				return err
+			}
+			res, err := a.IngestPath(cmd.Context(), ingestDir)
 			if err != nil {
 				return err
 			}
@@ -217,16 +225,24 @@ func captureCmd(cfgPath *string) *cobra.Command {
 	return cmd
 }
 
-func filepathDir(p string) string {
-	for i := len(p) - 1; i >= 0; i-- {
-		if p[i] == '/' {
-			if i == 0 {
-				return "/"
-			}
-			return p[:i]
-		}
+func snapshotIngestDir(out string) (string, error) {
+	base := strings.TrimSuffix(filepath.Base(out), filepath.Ext(out))
+	if base == "" || base == "." {
+		base = "snapshot"
 	}
-	return "."
+	dir := filepath.Join(filepath.Dir(out), base+"-ingest")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+	body, err := os.ReadFile(out)
+	if err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, filepath.Base(out))
+	if err := os.WriteFile(dst, body, 0o600); err != nil {
+		return "", err
+	}
+	return dir, nil
 }
 
 func loadApp(ctx context.Context, cfgPath string, serverLog bool) (*app.App, config.Config, error) {
@@ -323,54 +339,105 @@ func migrateCmd(cfgPath *string) *cobra.Command {
 }
 
 func serveCmd(cfgPath *string) *cobra.Command {
-	return &cobra.Command{
+	var ui bool
+	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the HTTP server",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			return runServe(cmd, *cfgPath, ui)
+		},
+	}
+	cmd.Flags().BoolVar(&ui, "ui", false, "serve the web UI at /ui")
+	return cmd
+}
+
+func webCmd(cfgPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "web",
+		Short: "Run the HTTP server with the web UI enabled",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runServe(cmd, *cfgPath, true)
+		},
+	}
+}
+
+func consoleCmd(cfgPath *string) *cobra.Command {
+	var debug bool
+	cmd := &cobra.Command{
+		Use:   "console",
+		Short: "Start an interactive ask/ingest console",
+		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			a, cfg, err := loadApp(ctx, *cfgPath, true)
+			a, _, err := loadApp(ctx, *cfgPath, false)
 			if err != nil {
 				return err
 			}
 			defer a.Close()
-			log := obs.Logger(true, cfg.Obs.Level)
-			metrics := obs.NewMetrics(nil)
-			shutdown, err := obs.SetupTracing(ctx, cfg.Obs.OTLPEndpoint)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = shutdown(context.Background()) }()
-			srv := api.New(a, log, metrics)
-			hs := &http.Server{
-				Addr:         cfg.Server.Addr,
-				Handler:      srv.Handler(),
-				ReadTimeout:  cfg.Server.ReadTimeout,
-				WriteTimeout: cfg.Server.WriteTimeout,
-				IdleTimeout:  cfg.Server.IdleTimeout,
-			}
 			if err := a.Store.InterruptRunning(ctx); err != nil {
 				return err
 			}
-			log.Info("listening", "addr", cfg.Server.Addr)
-			errCh := make(chan error, 1)
-			go func() {
-				errCh <- hs.ListenAndServe()
-			}()
-			sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			select {
-			case err := <-errCh:
-				if errors.Is(err, http.ErrServerClosed) {
-					return nil
-				}
-				return err
-			case <-sigCtx.Done():
-				shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer cancel()
-				log.Info("shutting down")
-				return hs.Shutdown(shutCtx)
-			}
+			sess := console.Session{App: a, In: os.Stdin, Out: os.Stdout, Debug: debug}
+			return sess.Run(ctx)
 		},
+	}
+	cmd.Flags().BoolVar(&debug, "debug", false, "print retrieval hits after each answer")
+	return cmd
+}
+
+func runServe(cmd *cobra.Command, cfgPath string, ui bool) error {
+	ctx := cmd.Context()
+	a, cfg, err := loadApp(ctx, cfgPath, true)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	if ui {
+		a.Cfg.Server.UIEnabled = true
+		cfg.Server.UIEnabled = true
+	}
+	log := obs.Logger(true, cfg.Obs.Level)
+	metrics := obs.NewMetrics(nil)
+	shutdown, err := obs.SetupTracing(ctx, cfg.Obs.OTLPEndpoint)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shutdown(context.Background()) }()
+	srv := api.New(a, log, metrics)
+	hs := &http.Server{
+		Addr:         cfg.Server.Addr,
+		Handler:      srv.Handler(),
+		ReadTimeout:  cfg.Server.ReadTimeout,
+		WriteTimeout: cfg.Server.WriteTimeout,
+		IdleTimeout:  cfg.Server.IdleTimeout,
+	}
+	if err := a.Store.InterruptRunning(ctx); err != nil {
+		return err
+	}
+	log.Info("listening", "addr", cfg.Server.Addr)
+	if cfg.Server.UIEnabled {
+		host := cfg.Server.Addr
+		if strings.HasPrefix(host, ":") {
+			host = "127.0.0.1" + host
+		}
+		log.Info("web UI", "url", "http://"+host+"/ui")
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- hs.ListenAndServe()
+	}()
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-sigCtx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		log.Info("shutting down")
+		return hs.Shutdown(shutCtx)
 	}
 }
 
@@ -389,7 +456,7 @@ func initCmd(cfgPath *string) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&provider, "provider", "", "fake, ollama, openai, or anthropic")
+	cmd.Flags().StringVar(&provider, "provider", "", "fake, ollama, openai, anthropic, or opencode")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing config")
 	cmd.Flags().BoolVar(&nonInteractive, "non-interactive", false, "do not prompt")
 	return cmd

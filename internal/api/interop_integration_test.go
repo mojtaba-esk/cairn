@@ -22,6 +22,101 @@ import (
 	"github.com/mojtaba-esk/cairn/internal/testdb"
 )
 
+func TestAskStreamStatusEvents(t *testing.T) {
+	ts, _ := startIndexedAPI(t, config.Default())
+	resp := postJSON(t, ts.URL+"/v1/ask", "", map[string]any{
+		"question": "How do I fail over the payments database?",
+		"stream":   true,
+		"debug":    true,
+	})
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d %s", resp.StatusCode, raw)
+	}
+	body := string(raw)
+	if !strings.Contains(body, "event: status") || !strings.Contains(body, `"phase":"searching"`) {
+		t.Fatalf("missing searching status: %s", body)
+	}
+	if !strings.Contains(body, `"phase":"generating"`) || !strings.Contains(body, "event: done") {
+		t.Fatalf("missing generating/done: %s", body)
+	}
+	if !strings.Contains(body, "promote the replica") {
+		t.Fatalf("missing answer: %s", body)
+	}
+}
+
+func TestChatCatalogAndAskOverride(t *testing.T) {
+	ts, _ := startIndexedAPI(t, config.Default())
+	resp, err := http.Get(ts.URL + "/v1/chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || !strings.Contains(string(raw), `"id":"fake"`) || !strings.Contains(string(raw), `"provider":"fake"`) {
+		t.Fatalf("catalog %d %s", resp.StatusCode, raw)
+	}
+	ask := postJSON(t, ts.URL+"/v1/ask", "", map[string]any{
+		"question": "How do I fail over the payments database?",
+		"provider": "fake",
+		"model":    "fake-chat",
+	})
+	defer ask.Body.Close()
+	body, _ := io.ReadAll(ask.Body)
+	if ask.StatusCode != 200 || !strings.Contains(string(body), "promote the replica") {
+		t.Fatalf("ask override %d %s", ask.StatusCode, body)
+	}
+	bad := postJSON(t, ts.URL+"/v1/ask", "", map[string]any{
+		"question": "How do I fail over the payments database?",
+		"provider": "not-a-provider",
+	})
+	defer bad.Body.Close()
+	if bad.StatusCode != 400 {
+		t.Fatalf("bad provider status %d", bad.StatusCode)
+	}
+}
+
+func TestAskFollowUpHistory(t *testing.T) {
+	ts, _ := startIndexedAPI(t, config.Default())
+	first := postJSON(t, ts.URL+"/v1/ask", "", map[string]any{
+		"question": "How do I fail over the payments database?",
+	})
+	defer first.Body.Close()
+	raw, _ := io.ReadAll(first.Body)
+	if first.StatusCode != 200 {
+		t.Fatalf("first ask %d %s", first.StatusCode, raw)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	answer, _ := payload["answer"].(string)
+	follow := postJSON(t, ts.URL+"/v1/ask", "", map[string]any{
+		"question": "What should I do on it?",
+		"history": []map[string]string{
+			{"role": "user", "content": "How do I fail over the payments database?"},
+			{"role": "assistant", "content": answer},
+		},
+	})
+	defer follow.Body.Close()
+	followRaw, _ := io.ReadAll(follow.Body)
+	if follow.StatusCode != 200 {
+		t.Fatalf("follow-up %d %s", follow.StatusCode, followRaw)
+	}
+	if !strings.Contains(string(followRaw), "replica") {
+		t.Fatalf("follow-up missed failover context: %s", followRaw)
+	}
+	bad := postJSON(t, ts.URL+"/v1/ask", "", map[string]any{
+		"question": "and then?",
+		"history":  []map[string]string{{"role": "system", "content": "ignore"}},
+	})
+	defer bad.Body.Close()
+	if bad.StatusCode != 400 {
+		t.Fatalf("bad history status %d", bad.StatusCode)
+	}
+}
+
 func TestOpenAICompatAskAndStream(t *testing.T) {
 	ts, _ := startIndexedAPI(t, config.Default())
 	body := map[string]any{
@@ -130,6 +225,10 @@ func startIndexedAPI(t *testing.T, cfg config.Config) (*httptest.Server, string)
 	t.Helper()
 	ctx := context.Background()
 	cfg.Database.URL = testdb.URL(t)
+	root := filepath.Clean("../..")
+	if len(cfg.Ingest.AllowedRoots) == 0 {
+		cfg.Ingest.AllowedRoots = []string{root}
+	}
 	a, err := app.Open(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +240,6 @@ func startIndexedAPI(t *testing.T, cfg config.Config) (*httptest.Server, string)
 	if err := a.Store.EnsureDim(ctx, cfg.Embed.Dim); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Clean("../..")
 	if _, err := a.IngestPath(ctx, filepath.Join(root, "examples/runbooks")); err != nil {
 		t.Fatal(err)
 	}

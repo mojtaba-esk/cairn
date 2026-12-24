@@ -26,6 +26,8 @@ services:
       CAIRN_DATABASE_URL: postgres://cairn:cairn@postgres:5432/cairn?sslmode=disable
       CAIRN_EMBED_PROVIDER: fake
       CAIRN_CHAT_PROVIDER: fake
+      CAIRN_SERVER_ADDR: ":8080"
+      CAIRN_INGEST_ALLOWED_ROOTS: /examples
     ports:
       - "8080:8080"
     volumes:
@@ -37,7 +39,7 @@ services:
 
   ollama:
     profiles: ["ollama"]
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.13.5
     ports:
       - "11434:11434"
     volumes:

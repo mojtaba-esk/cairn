@@ -24,6 +24,23 @@ Unreviewed cases are skipped by `eval run` and never enter the gate artifact. `e
 
 `make eval` recreates the `cairn_ci` database first so leftover sources cannot change the gate. A manual `cairn eval run` still searches every source currently indexed.
 
+## Gate flow
+
+```mermaid
+flowchart TB
+  Set["golden YAML"] --> Reviewed["drop reviewed: false cases"]
+  Reviewed --> Mode{"--mode"}
+  Mode -->|live| Record["call providers and write cassettes"]
+  Mode -->|replay| Replay["read cassettes; fail if missing"]
+  Record --> Corpus["ingest dataset corpus"]
+  Replay --> Corpus
+  Corpus --> Cases["Ask each reviewed case"]
+  Cases --> Metrics["hit@k, recall@k, MRR, nDCG@k, citations, must_contain, abstention"]
+  Metrics --> RunJSON["eval/runs/*.json"]
+  RunJSON --> Gate["cairn eval gate"]
+  Gate --> Exit["exit 0 pass, 1 fail, 2 warn"]
+```
+
 ## Deterministic metrics
 
 The default gate uses hit@k, recall@k, MRR, nDCG@k, citation validity/presence/correctness, must-contain checks, and abstention accuracy. No LLM is required.

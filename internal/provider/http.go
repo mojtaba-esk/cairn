@@ -5,8 +5,10 @@ import (
 	"context"
 	cryptorand "crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ type httpClient struct {
 	timeout   time.Duration
 	client    *http.Client
 	name      string
+	headers   map[string]string
 	failures  int
 	openUntil time.Time
 	mu        sync.Mutex
@@ -65,18 +68,28 @@ func (h *httpClient) postJSON(ctx context.Context, path string, body any, dest a
 			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "cairn")
 		if h.apiKey != "" {
 			req.Header.Set("Authorization", "Bearer "+h.apiKey)
+		}
+		for k, v := range h.headers {
+			req.Header.Set(k, v)
 		}
 		resp, err := h.client.Do(req)
 		if err != nil {
 			last = err
+			if ctx.Err() != nil || isTimeout(err) {
+				break
+			}
 			continue
 		}
 		b, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		_ = resp.Body.Close()
 		if readErr != nil {
 			last = readErr
+			if ctx.Err() != nil || isTimeout(readErr) {
+				break
+			}
 			continue
 		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
@@ -105,6 +118,17 @@ func (h *httpClient) postJSON(ctx context.Context, path string, body any, dest a
 	}
 	h.mu.Unlock()
 	return fmt.Errorf("%s request failed: %w", h.name, last)
+}
+
+func isTimeout(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 func truncate(s string, n int) string {
@@ -160,6 +184,9 @@ func (o OpenAIEmbedder) Embed(ctx context.Context, inputs []string) ([][]float32
 		if d.Index < 0 || d.Index >= len(out) {
 			return nil, fmt.Errorf("openai embeddings: bad index %d", d.Index)
 		}
+		if o.Dim > 0 && len(d.Embedding) != o.Dim {
+			return nil, fmt.Errorf("openai embeddings: got dim %d, want %d; run cairn doctor and reindex after a model change", len(d.Embedding), o.Dim)
+		}
 		out[d.Index] = d.Embedding
 	}
 	return out, nil
@@ -180,16 +207,47 @@ func NewOpenAIChat(base, apiKey, model string, timeout time.Duration) OpenAIChat
 }
 
 type chatReq struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
-	MaxTokens   int           `json:"max_tokens,omitempty"`
-	Stream      bool          `json:"stream"`
+	Model               string        `json:"model"`
+	Messages            []chatMessage `json:"messages"`
+	Temperature         float64       `json:"temperature"`
+	MaxTokens           int           `json:"max_tokens,omitempty"`
+	MaxCompletionTokens int           `json:"max_completion_tokens,omitempty"`
+	Stream              bool          `json:"stream"`
 }
 
 type chatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string      `json:"role"`
+	Content chatContent `json:"content"`
+}
+
+// chatContent accepts a string or a list of text parts from chat completions.
+type chatContent string
+
+func (c *chatContent) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || string(b) == "null" {
+		*c = ""
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*c = chatContent(s)
+		return nil
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(b, &parts); err != nil {
+		return err
+	}
+	var out strings.Builder
+	for _, p := range parts {
+		out.WriteString(p.Text)
+	}
+	*c = chatContent(out.String())
+	return nil
 }
 
 type chatResp struct {
@@ -207,15 +265,21 @@ func (o OpenAIChat) Generate(ctx context.Context, req ChatRequest) (<-chan Token
 	if maxTok == 0 {
 		maxTok = 512
 	}
-	err := o.http.postJSON(ctx, "/chat/completions", chatReq{
+	body := chatReq{
 		Model: o.Model,
 		Messages: []chatMessage{
-			{Role: "system", Content: req.System},
-			{Role: "user", Content: req.User},
+			{Role: "system", Content: chatContent(req.System)},
+			{Role: "user", Content: chatContent(req.User)},
 		},
 		Temperature: req.Temperature,
 		MaxTokens:   maxTok,
-	}, &resp)
+	}
+	err := o.http.postJSON(ctx, "/chat/completions", body, &resp)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "max_completion_tokens") {
+		body.MaxTokens = 0
+		body.MaxCompletionTokens = maxTok
+		err = o.http.postJSON(ctx, "/chat/completions", body, &resp)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +289,7 @@ func (o OpenAIChat) Generate(ctx context.Context, req ChatRequest) (<-chan Token
 	ch := make(chan Token, 2)
 	go func() {
 		defer close(ch)
-		ch <- Token{Text: resp.Choices[0].Message.Content}
+		ch <- Token{Text: string(resp.Choices[0].Message.Content)}
 		ch <- Token{Done: true, Usage: resp.Usage}
 	}()
 	return ch, nil
@@ -261,6 +325,9 @@ func (o OllamaEmbedder) Embed(ctx context.Context, inputs []string) ([][]float32
 		if err := o.http.postJSON(ctx, "/api/embeddings", map[string]string{"model": o.Model, "prompt": in}, &resp); err != nil {
 			return nil, err
 		}
+		if o.Dim > 0 && len(resp.Embedding) != o.Dim {
+			return nil, fmt.Errorf("ollama embeddings: got dim %d, want %d; run cairn doctor and reindex after a model change", len(resp.Embedding), o.Dim)
+		}
 		out[i] = resp.Embedding
 	}
 	return out, nil
@@ -294,8 +361,8 @@ func (o OllamaChat) Generate(ctx context.Context, req ChatRequest) (<-chan Token
 		"stream": false,
 		"think":  false,
 		"messages": []chatMessage{
-			{Role: "system", Content: req.System},
-			{Role: "user", Content: req.User},
+			{Role: "system", Content: chatContent(req.System)},
+			{Role: "user", Content: chatContent(req.User)},
 		},
 		"options": map[string]any{"temperature": req.Temperature},
 	}, &resp)

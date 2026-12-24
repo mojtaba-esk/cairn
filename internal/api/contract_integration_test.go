@@ -28,6 +28,8 @@ func TestOpenAPIContract(t *testing.T) {
 	ctx := context.Background()
 	cfg := config.Default()
 	cfg.Database.URL = testdb.URL(t)
+	root := filepath.Clean("../..")
+	cfg.Ingest.AllowedRoots = []string{root}
 	a, err := app.Open(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +45,6 @@ func TestOpenAPIContract(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
-	root := filepath.Clean("../..")
 	loader := openapi3.NewLoader()
 	doc, err := loader.LoadFromFile(filepath.Join(root, "api/openapi.yaml"))
 	if err != nil {

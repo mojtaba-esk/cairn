@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -25,6 +26,9 @@ type App struct {
 	Retrieve retrieve.Hybrid
 	Ingest   ingest.Pipeline
 	Rerank   retrieve.Reranker
+
+	chatMu sync.Mutex
+	chats  map[string]provider.Chat
 }
 
 // Open connects dependencies from config. Caller must Close.
@@ -150,11 +154,25 @@ type AskResult struct {
 
 // Ask retrieves, maybe abstains, then generates a cited answer.
 func (a *App) Ask(ctx context.Context, question string) (AskResult, error) {
-	hits, err := a.Search(ctx, question)
+	return a.AskHistory(ctx, question, nil)
+}
+
+// AskHistory is Ask with prior chat turns for follow-up questions.
+func (a *App) AskHistory(ctx context.Context, question string, history []generate.Turn) (AskResult, error) {
+	return a.AskHistoryChat(ctx, question, history, a.Chat)
+}
+
+// AskHistoryChat is AskHistory with an explicit chat backend.
+func (a *App) AskHistoryChat(ctx context.Context, question string, history []generate.Turn, chat provider.Chat) (AskResult, error) {
+	if chat == nil {
+		chat = a.Chat
+	}
+	query := generate.RetrievalQuery(question, history)
+	hits, err := a.Search(ctx, query)
 	if err != nil {
 		return AskResult{}, err
 	}
-	if generate.ShouldAbstain(question, hits, a.Cfg.Retrieve.MinScore, a.Cfg.Retrieve.MinCoverage) {
+	if generate.ShouldAbstain(generate.AbstainQuestion(question, history), hits, a.Cfg.Retrieve.MinScore, a.Cfg.Retrieve.MinCoverage) {
 		return AskResult{
 			Answer:    generate.AbstainMessage,
 			Abstained: true,
@@ -162,8 +180,8 @@ func (a *App) Ask(ctx context.Context, question string) (AskResult, error) {
 			Hits:      hits,
 		}, nil
 	}
-	sys, user := generate.BuildPrompt(question, hits)
-	ch, err := a.Chat.Generate(ctx, provider.ChatRequest{System: sys, User: user, Temperature: 0, MaxTokens: 512})
+	sys, user := generate.BuildPromptHistory(question, hits, history)
+	ch, err := chat.Generate(ctx, provider.ChatRequest{System: sys, User: user, Temperature: 0, MaxTokens: 512})
 	if err != nil {
 		return AskResult{}, err
 	}
@@ -184,15 +202,29 @@ func (a *App) Ask(ctx context.Context, question string) (AskResult, error) {
 // AskStream is like Ask but also returns the token channel after retrieval.
 // The caller must drain the channel. If abstained is true, tokens is nil.
 func (a *App) AskStream(ctx context.Context, question string) (hits []store.Chunk, abstained bool, tokens <-chan provider.Token, err error) {
-	hits, err = a.Search(ctx, question)
+	return a.AskStreamHistory(ctx, question, nil)
+}
+
+// AskStreamHistory is AskStream with prior chat turns for follow-up questions.
+func (a *App) AskStreamHistory(ctx context.Context, question string, history []generate.Turn) (hits []store.Chunk, abstained bool, tokens <-chan provider.Token, err error) {
+	return a.AskStreamHistoryChat(ctx, question, history, a.Chat)
+}
+
+// AskStreamHistoryChat is AskStreamHistory with an explicit chat backend.
+func (a *App) AskStreamHistoryChat(ctx context.Context, question string, history []generate.Turn, chat provider.Chat) (hits []store.Chunk, abstained bool, tokens <-chan provider.Token, err error) {
+	if chat == nil {
+		chat = a.Chat
+	}
+	query := generate.RetrievalQuery(question, history)
+	hits, err = a.Search(ctx, query)
 	if err != nil {
 		return nil, false, nil, err
 	}
-	if generate.ShouldAbstain(question, hits, a.Cfg.Retrieve.MinScore, a.Cfg.Retrieve.MinCoverage) {
+	if generate.ShouldAbstain(generate.AbstainQuestion(question, history), hits, a.Cfg.Retrieve.MinScore, a.Cfg.Retrieve.MinCoverage) {
 		return hits, true, nil, nil
 	}
-	sys, user := generate.BuildPrompt(question, hits)
-	tokens, err = a.Chat.Generate(ctx, provider.ChatRequest{System: sys, User: user, Temperature: 0, MaxTokens: 512})
+	sys, user := generate.BuildPromptHistory(question, hits, history)
+	tokens, err = chat.Generate(ctx, provider.ChatRequest{System: sys, User: user, Temperature: 0, MaxTokens: 512})
 	return hits, false, tokens, err
 }
 

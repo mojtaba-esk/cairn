@@ -29,7 +29,7 @@ tar -xzf cairn_*.tar.gz
 
 ```bash
 docker build -t cairn:dev -f deploy/Dockerfile .
-docker run --rm -e CAIRN_DATABASE_URL=... -p 8080:8080 cairn:dev serve
+docker run --rm -e CAIRN_DATABASE_URL=... -e CAIRN_SERVER_ADDR=:8080 -p 8080:8080 cairn:dev serve
 ```
 
 Verified: image `cairn:ci` served `/healthz` and `/readyz` against the migrated `cairn_ci` database.
