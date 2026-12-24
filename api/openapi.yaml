@@ -61,7 +61,7 @@ paths:
               type: object
               required: [kind, uri]
               properties:
-                kind: { type: string }
+                kind: { type: string, enum: [dir, git] }
                 uri: { type: string }
       responses:
         "201":
@@ -168,6 +168,32 @@ paths:
       responses:
         "200":
           description: MCP JSON-RPC response
+  /v1/chat:
+    get:
+      operationId: chatCatalog
+      description: Lists chat providers and models the UI can select. Embeddings stay on the configured embedder.
+      responses:
+        "200":
+          description: Chat catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider: { type: string }
+                  model: { type: string }
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        ready: { type: boolean }
+                        reason: { type: string }
+                        default_model: { type: string }
+                        models:
+                          type: array
+                          items: { type: string }
   /v1/ask:
     post:
       operationId: ask
@@ -182,6 +208,20 @@ paths:
                 question: { type: string }
                 stream: { type: boolean }
                 debug: { type: boolean }
+                history:
+                  type: array
+                  description: Prior user and assistant turns for a follow-up question.
+                  items:
+                    type: object
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string }
+                provider:
+                  type: string
+                  description: Optional chat provider override for this request.
+                model:
+                  type: string
+                  description: Optional chat model override for this request.
       responses:
         "200":
           description: Answer

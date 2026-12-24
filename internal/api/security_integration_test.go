@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -92,5 +94,47 @@ func TestRateLimitHTTPAndKeyRotation(t *testing.T) {
 		var body map[string]any
 		_ = json.NewDecoder(res2.Body).Decode(&body)
 		t.Fatalf("new key rejected: %d %+v", res2.StatusCode, body)
+	}
+}
+
+func TestHTTPDirSourceJail(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Default()
+	cfg.Database.URL = testdb.URL(t)
+	root := filepath.Clean("../..")
+	cfg.Ingest.AllowedRoots = []string{root}
+	a, err := app.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	if err := a.Store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.EnsureDim(ctx, cfg.Embed.Dim); err != nil {
+		t.Fatal(err)
+	}
+	srv := api.New(a, obs.Logger(false, "error"), obs.NewMetrics(prometheus.NewRegistry()))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	denied := postJSON(t, ts.URL+"/v1/sources", "", map[string]string{"kind": "dir", "uri": "/etc"})
+	defer denied.Body.Close()
+	if denied.StatusCode != http.StatusBadRequest {
+		b, _ := io.ReadAll(denied.Body)
+		t.Fatalf("outside root status %d %s", denied.StatusCode, b)
+	}
+
+	ok := postJSON(t, ts.URL+"/v1/sources", "", map[string]string{"kind": "dir", "uri": filepath.Join(root, "examples/runbooks")})
+	defer ok.Body.Close()
+	if ok.StatusCode != http.StatusCreated {
+		b, _ := io.ReadAll(ok.Body)
+		t.Fatalf("allowed root status %d %s", ok.StatusCode, b)
+	}
+
+	badKind := postJSON(t, ts.URL+"/v1/sources", "", map[string]string{"kind": "upload", "uri": "x"})
+	defer badKind.Body.Close()
+	if badKind.StatusCode != http.StatusBadRequest {
+		t.Fatalf("kind status %d", badKind.StatusCode)
 	}
 }

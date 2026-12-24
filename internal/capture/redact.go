@@ -3,7 +3,6 @@ package capture
 
 import (
 	"regexp"
-	"strings"
 	"unicode"
 )
 
@@ -39,6 +38,11 @@ var (
 	reBearer     = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9._\-+/=]{8,}`)
 	reAPIKey     = regexp.MustCompile(`(?i)\b((?:api[_-]?key|secret|token|password)\s*[:=]\s*)['"]?[A-Za-z0-9._\-+/=]{8,}`)
 	reAWS        = regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`)
+	reGitHub     = regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b`)
+	reSlack      = regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{10,}\b`)
+	reOpenAI     = regexp.MustCompile(`\bsk-[A-Za-z0-9]{20,}\b`)
+	reGoogle     = regexp.MustCompile(`\bAIza[0-9A-Za-z\-_]{20,}\b`)
+	reBasic      = regexp.MustCompile(`(?i)\b(basic\s+)[A-Za-z0-9+/=]{8,}`)
 	reURLPass    = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^/\s:@]+:)([^@\s/]+)(@)`)
 	reEmail      = regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)
 	reCard       = regexp.MustCompile(`\b(?:\d[ -]*?){13,19}\b`)
@@ -55,6 +59,16 @@ func Redact(s string) (string, RedactCounts) {
 	n.APIKeys += extra
 	s, extra = replaceCount(reAWS, s, "[REDACTED_API_KEY]")
 	n.APIKeys += extra
+	s, extra = replaceCount(reGitHub, s, "[REDACTED_API_KEY]")
+	n.APIKeys += extra
+	s, extra = replaceCount(reSlack, s, "[REDACTED_TOKEN]")
+	n.Tokens += extra
+	s, extra = replaceCount(reOpenAI, s, "[REDACTED_API_KEY]")
+	n.APIKeys += extra
+	s, extra = replaceCount(reGoogle, s, "[REDACTED_API_KEY]")
+	n.APIKeys += extra
+	s, extra = replaceCount(reBasic, s, "${1}[REDACTED_TOKEN]")
+	n.Tokens += extra
 	s, n.URLSecrets = replaceCount(reURLPass, s, "${1}[REDACTED]${3}")
 	s, n.Emails = replaceCount(reEmail, s, "[REDACTED_EMAIL]")
 	s, n.Cards = redactCards(s)
@@ -117,5 +131,5 @@ func luhn(s string) bool {
 // LooksSecret reports whether s still contains a high-risk secret after redaction.
 func LooksSecret(s string) bool {
 	_, n := Redact(s)
-	return n.Total() > 0 && !strings.Contains(s, "[REDACTED")
+	return n.Total() > 0
 }

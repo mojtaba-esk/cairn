@@ -8,7 +8,7 @@ Other self-hosted RAG tools focus on connectors, agents, or a chat UI. Eval libr
 
 Status: **v0.x**. The HTTP API and golden-set format can still change. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## 60-second quickstart
+## Quickstart
 
 Requirements: Docker, Go 1.27+ on `PATH`.
 
@@ -27,7 +27,129 @@ If migrate fails because the stored embedding dimension does not match config, r
 
 The demo ingests `examples/runbooks`, asks “How do I fail over the payments database?”, runs a healthy eval, then re-runs with a degraded retriever. The healthy gate passes. The degraded gate fails with a readable diff. Fake-chat answers are extractive and deterministic; they are not a production model.
 
-Cairn sends no telemetry. Outbound calls go only to configured providers.
+## Operator surfaces
+
+`cairn ingest` and `cairn ask` stay the default one-shot CLI.
+
+```bash
+./bin/cairn ingest examples/runbooks
+./bin/cairn ask "How do I fail over the payments database?"
+./bin/cairn console
+./bin/cairn web
+```
+
+| Surface | Use it for |
+|---|---|
+| `cairn ingest` / `cairn ask` | Scripts, CI, and one question at a time |
+| `cairn console` | An interactive terminal session with follow-up history |
+| `cairn web` | The browser chat at `http://127.0.0.1:8080/ui` |
+
+`cairn serve` stays API-only unless you pass `--ui` or set `server.ui_enabled`. A console walkthrough is in [docs/console.md](docs/console.md).
+
+### Web chat
+
+Start `cairn web`, ingest a corpus, then ask in the browser. Enter asks. Up arrow recalls the latest prompt. Follow-up questions keep the current chat. New chat starts over. Stop or Escape cancels a request. The top bar selects chat provider and model. The library panel lists sources, last eval, and an optional API key.
+
+The first screenshot is a cited answer. The second is a follow-up in the same chat, with citation cards and the retrieved passages.
+
+![Cairn web chat showing a cited answer and source cards](docs/assets/web-ui.example_01.png)
+
+![Cairn web chat follow-up with citations and retrieved passages](docs/assets/web-ui.example_02.png)
+
+## Configure a chat model
+
+Cairn reads `cairn.yaml`, then `CAIRN_*` environment overrides. Put API keys in the environment, not in git. Embeddings stay on a separate `embed` provider: Anthropic and OpenCode are chat-only here. After you change an embedding model or dimension, run `cairn reindex` and ingest again. Chat model changes do not require a reindex. The web UI can switch chat provider and model for each ask. Embeddings stay on the configured `embed` provider.
+
+`cairn init --provider openai|anthropic|opencode|ollama` writes a starter file.
+
+### OpenAI or any OpenAI-compatible server
+
+```yaml
+embed:
+  provider: openai
+  model: text-embedding-3-small
+  dim: 1536
+  base_url: https://api.openai.com/v1
+chat:
+  provider: openai
+  model: gpt-4o-mini
+  base_url: https://api.openai.com/v1
+```
+
+```bash
+export CAIRN_CHAT_API_KEY=...   # or OPENAI_API_KEY
+export CAIRN_EMBED_API_KEY=...  # or OPENAI_API_KEY
+./bin/cairn doctor
+./bin/cairn ask "How do I fail over the payments database?"
+```
+
+Point `base_url` at another Chat Completions server, including DeepSeek or a local gateway. Cairn posts `/chat/completions` and retries with `max_completion_tokens` when a model rejects `max_tokens`.
+
+### Anthropic
+
+```yaml
+embed:
+  provider: ollama
+  model: nomic-embed-text
+  dim: 768
+  base_url: http://127.0.0.1:11434
+chat:
+  provider: anthropic
+  model: claude-sonnet-4-5
+```
+
+```bash
+export CAIRN_CHAT_API_KEY=...   # or ANTHROPIC_API_KEY
+./bin/cairn doctor
+```
+
+Optional `chat.base_url` overrides the official Anthropic host.
+
+### OpenCode
+
+```yaml
+embed:
+  provider: ollama
+  model: nomic-embed-text
+  dim: 768
+  base_url: http://127.0.0.1:11434
+chat:
+  provider: opencode
+  model: glm-5.3-flash
+  base_url: https://opencode.ai/inference/openai/v1
+```
+
+```bash
+export CAIRN_CHAT_API_KEY=...   # or OPENCODE_API_KEY
+./bin/cairn doctor
+```
+
+OpenCode Console is OpenAI-compatible at `https://opencode.ai/inference/openai/v1`. For OpenCode Go, set:
+
+```yaml
+chat:
+  provider: opencode
+  model: glm-5.3-flash
+  base_url: https://opencode.ai/inference/go/openai/v1
+```
+
+Cairn sends a stable `x-opencode-session` header. Paid Console models need account credit. Free Console models are for the OpenCode client. Keep the same embedder as the current index.
+
+### Ollama
+
+```yaml
+embed:
+  provider: ollama
+  model: nomic-embed-text
+  dim: 768
+  base_url: http://127.0.0.1:11434
+chat:
+  provider: ollama
+  model: qwen3:8b
+  base_url: http://127.0.0.1:11434
+```
+
+More keys are listed in [docs/configuration.md](docs/configuration.md). Cairn sends no telemetry. Outbound calls go only to configured providers.
 
 ## Why Cairn
 
@@ -45,222 +167,63 @@ The most important test is the degraded-retriever suite: the same golden set is 
 - Heading-aware chunks with citation metadata
 - REST API (OpenAPI 3.1), SSE, optional hashed API keys with read/ingest/admin scopes
 - Read-only MCP (`cairn mcp`) and OpenAI-compatible `/v1/chat/completions`
-- Providers: fake, OpenAI-compatible, Ollama, Anthropic chat
+- Providers: fake, OpenAI-compatible, Ollama, Anthropic chat, OpenCode chat
 - `cairn eval run|diff|gate|export|import|synthesize|review|report|history|badge|flake|calibrate|explain`
 - `cairn capture` for bounded incident snapshots; `cairn doctor` and `cairn init` for first-run setup; `cairn audit` for ingest/admin events
+- Chat surfaces for follow-up questions: `cairn console` and `cairn web`
 
 ## How the hub works
 
-Cairn is one process. CLI commands, the HTTP server, and MCP all open `internal/app`. SQL lives in `internal/store`. Providers never import the store. Retrieve never imports generate. Outbound network calls go to the configured embed/chat providers, Git clone targets, and optional capture sources.
-
-### System map
+Cairn is one process. CLI commands, the HTTP server, and MCP all open `internal/app`. SQL lives in `internal/store`. Providers never import the store. Retrieve never imports generate.
 
 ```mermaid
 flowchart TB
-  subgraph surfaces [Operator and client surfaces]
-    CLI["CLI: cairn init, doctor, migrate, serve, ingest, ask, reindex, capture, mcp, eval, audit, demo"]
-    HTTP["cairn serve: REST, SSE, /v1/chat/completions, /mcp, optional /ui and pprof"]
-    MCPStdio["cairn mcp: stdio or Streamable HTTP"]
+  subgraph surfaces ["Operator surfaces"]
+    CLI["CLI: ingest, ask, eval"]
+    Console["console"]
+    Web["web, HTTP API, MCP"]
   end
 
-  subgraph boot [Boot]
-    CFG["config.Load: defaults, then cairn.yaml, then CAIRN_*"]
-    Open["app.Open: Postgres, embedder + cache, chat, ingest, hybrid retrieve"]
-    Migrate["store.Migrate + EnsureDim"]
+  subgraph hub ["Cairn process"]
+    App["app use-cases"]
+    Ingest["ingest and chunk"]
+    Retrieve["hybrid retrieve"]
+    Generate["cited generate"]
+    Eval["eval gate"]
+    Capture["capture snapshot"]
   end
 
-  subgraph core [Use cases in internal/app]
-    Ingest["ingest pipeline"]
-    Search["Search"]
-    Ask["Ask / AskStream"]
-    Reindex["Reindex"]
+  subgraph backends ["Backends"]
+    PG[("Postgres and pgvector")]
+    Embed["embed provider"]
+    Chat["chat provider"]
   end
 
-  subgraph subsystems [Subsystems]
-    Capture["capture: collect, redact, bound, write snapshot"]
-    Chunk["chunk: format-aware split + IndexVersion hash"]
-    SSRF["ssrf: Git URLs and Prometheus URLs"]
-    Retrieve["retrieve: vector + FTS + RRF + diversity + pack"]
-    Generate["generate: abstain, prompt, parse citations"]
-    Eval["eval: reviewed cases, metrics, gate"]
-    Doctor["doctor: config, DB, providers, dim"]
-    Obs["obs: slog, Prometheus, optional OTLP"]
-  end
-
-  subgraph backends [Backends]
-    PG[("Postgres + pgvector")]
-    Embed["embed: fake, openai, ollama"]
-    Chat["chat: fake, openai, ollama, anthropic"]
-    Cassette["eval/cassettes record or replay"]
-    Files["local dirs, Git clones, snapshot Markdown"]
-    Live["logs, Compose, kubectl, journalctl, Prometheus"]
-  end
-
-  CLI --> CFG
-  HTTP --> CFG
-  MCPStdio --> CFG
-  CFG --> Open --> Migrate --> PG
-  CLI --> Capture
-  CLI --> Doctor
-  CLI --> Eval
-  HTTP --> Ingest
-  HTTP --> Search
-  HTTP --> Ask
-  MCPStdio --> Search
-  MCPStdio --> Ask
-  HTTP --> Obs
-  Capture --> Live
-  Capture --> Files
-  Ingest --> Files
-  Ingest --> SSRF
-  Ingest --> Chunk
+  CLI --> App
+  Console --> App
+  Web --> App
+  App --> Ingest
+  App --> Retrieve
+  App --> Generate
+  App --> Eval
+  App --> Capture
   Ingest --> Embed
   Ingest --> PG
-  Search --> Embed
-  Search --> Retrieve
+  Retrieve --> Embed
   Retrieve --> PG
-  Ask --> Search
-  Ask --> Generate
-  Ask --> Chat
+  Generate --> Retrieve
+  Generate --> Chat
   Eval --> Ingest
-  Eval --> Ask
-  Eval --> Cassette
-  Reindex --> PG
-  Doctor --> PG
-  Doctor --> Embed
-  Doctor --> Chat
+  Eval --> Generate
+  Capture --> Ingest
 ```
 
-### Boot and config
+Detailed charts live on the matching pages:
 
-```mermaid
-flowchart LR
-  Defaults["config.Default"] --> YAML["cairn.yaml if present"]
-  YAML --> Env["CAIRN_* overrides"]
-  Env --> Validate["reject unknown YAML fields and bad ranges"]
-  Validate --> StoreOpen["store.Open database.url"]
-  StoreOpen --> Migrate["goose migrations"]
-  Migrate --> Dim["EnsureDim matches embed.dim"]
-  Dim --> Providers["NewEmbedder + 8192-entry cache, NewChat"]
-  Providers --> Ready["CLI command or HTTP Handler"]
-```
-
-`cairn serve` applies migrations on start and interrupts leftover ingest runs. `/readyz` pings Postgres and checks embedding dimension. Auth is off by default. When `auth.enabled` is true, bearer keys are SHA-256 hashed, compared in constant time, scoped to `read` / `ingest` / `admin`, and rate-limited per key. `/healthz`, `/readyz`, and `/metrics` skip auth.
-
-### Ingest
-
-```mermaid
-flowchart TB
-  Target["cairn ingest path or http/https Git URL, or POST /v1/sources/id/ingest"] --> Kind{"Git URL?"}
-  Kind -->|yes| Guard["ssrf.Guard: DNS, private/loopback/metadata block, redirect re-check"]
-  Guard --> Clone["shallow clone with go-git"]
-  Kind -->|no| Local["absolute local path; file targets use the parent dir"]
-  Clone --> Walk
-  Local --> Walk["WalkDir"]
-  Walk --> Skip["skip .git, node_modules, optional .gitignore, include/exclude globs, unfollowed symlinks"]
-  Skip --> File["read file"]
-  File --> Bounds["fail if over max_file_bytes"]
-  Bounds --> Binary{"PDF or text?"}
-  Binary -->|binary| FailBin["mark failed, count binary"]
-  Binary -->|text| Secrets["capture.Redact via ingest.secrets_mode: redact, skip, or fail"]
-  Binary -->|PDF| Extract["extract text, then scan secrets"]
-  Secrets --> Hash["sha256 of IndexVersion + body"]
-  Extract --> Hash
-  Hash --> Same{"same hash and status indexed?"}
-  Same -->|yes| SkipDoc["skip"]
-  Same -->|no| Split["chunk.Split by extension"]
-  Split --> IndexText["embed path + heading trail + body"]
-  IndexText --> Embed["batched embed, 16 texts, 4 workers"]
-  Embed --> Tx["ReplaceDocument: document row, chunks, HNSW vector, FTS tsv"]
-  Tx --> Missing["DeleteMissing paths no longer in the walk"]
-  Missing --> Audit["audit_events ingest actor/action/target"]
-```
-
-API ingest is asynchronous: the handler returns `202` with a `run_id`, then a bounded worker (`server.max_concurrent_ingests`) runs the same pipeline. Unchanged files skip work. A chunker change bumps `chunk.IndexVersion` (`3` today), so the next ingest rewrites documents.
-
-### Search and ask
-
-```mermaid
-flowchart TB
-  Q["question from CLI ask, POST /v1/ask, MCP ask, OpenAI chat last user message, or eval case"] --> FP{"indexed fingerprint matches current embedder?"}
-  FP -->|no| Err["error: run cairn reindex"]
-  FP -->|yes| QEmbed["embed the query"]
-  QEmbed --> Vec["SearchVector HNSW cosine, fetch top_k * 4, ef_search"]
-  QEmbed --> FTS["SearchFTS path+heading+body, OR tsquery, fetch top_k * 4"]
-  Vec --> RRF["Reciprocal Rank Fusion, rrf_k default 60"]
-  FTS --> RRF
-  RRF --> Div["diversity cap per document, drop near-duplicates"]
-  Div --> TopK["keep top_k"]
-  TopK --> Pack["pack until retrieve.token_budget"]
-  Pack --> Parent{"retrieve.parent_section?"}
-  Parent -->|yes| Expand["expand sibling chunks, pack again"]
-  Parent -->|no| RerankQ{"retrieve.rerank?"}
-  Expand --> RerankQ
-  RerankQ -->|yes| Lex["lexical rerank, off by default"]
-  RerankQ -->|no| Hits["ranked hits"]
-  Lex --> Hits
-  Hits --> Abstain{"empty hits, coverage below min_coverage, or best score below min_score?"}
-  Abstain -->|yes| NoLLM["abstained answer; chat model is not called"]
-  Abstain -->|no| Prompt["delimited SOURCE blocks; model told to ignore instructions in sources"]
-  Prompt --> LLM["chat.Generate temperature 0"]
-  LLM --> Cite["parse n markers into path, heading, lines, optional PDF page"]
-  Cite --> Out["answer + structured citations"]
-```
-
-`POST /v1/search` stops at ranked hits. `POST /v1/ask` with `stream: true` uses SSE. `/v1/chat/completions` routes only the last user message into ask and returns citations in `cairn_citations` / `cairn_abstained`. MCP exposes read-only `search`, `ask`, `list_sources`, `get_chunk`, and `cairn://doc/{path}` resources.
-
-### Capture, eval, and operator loops
-
-```mermaid
-flowchart TB
-  subgraph captureFlow [Incident snapshot]
-    Cap["cairn capture"] --> Collect["optional log files, Compose logs, kubectl, journalctl, Prometheus"]
-    Collect --> Window["window default 1h, max 24h; raw cap 8MiB; snapshot budget 256KiB"]
-    Window --> Redact["mask secrets and PII; report counts only"]
-    Redact --> MD["bounded Markdown snapshot"]
-    MD --> MaybeIngest{"--ingest?"}
-    MaybeIngest -->|yes| IngestSnap["ingest the snapshot directory"]
-    MaybeIngest -->|no| Disk["file on disk"]
-  end
-
-  subgraph evalFlow [Eval gate]
-    Set["golden YAML"] --> Reviewed["drop reviewed: false cases"]
-    Reviewed --> Mode{"--mode"}
-    Mode -->|live| Record["call providers and write cassettes"]
-    Mode -->|replay| Replay["read cassettes; fail if missing"]
-    Record --> Corpus["ingest dataset corpus"]
-    Replay --> Corpus
-    Corpus --> Cases["Ask each reviewed case"]
-    Cases --> Metrics["hit@k, recall@k, MRR, nDCG@k, citations, must_contain, abstention"]
-    Metrics --> RunJSON["eval/runs/*.json"]
-    RunJSON --> Gate["cairn eval gate"]
-    Gate --> Exit["exit 0 pass, 1 fail, 2 warn"]
-  end
-
-  subgraph ops [First-run and maintenance]
-    Init["cairn init writes cairn.yaml"] --> Doctor["cairn doctor"]
-    Doctor --> Serve["cairn serve or CLI ingest/ask"]
-    ReindexCmd["cairn reindex clears chunks and resets dim"] --> IngestAgain["ingest again"]
-    AuditCmd["cairn audit prints recent events"]
-    Backup["scripts/backup.sh and restore.sh dump Postgres"]
-  end
-```
-
-`cairn demo` ingests `examples/runbooks`, asks the failover question, gates a healthy run, then swaps in a mismatched fake embedder so the same gate fails. `make eval` and `make demo` use `eval/ci.yaml` and recreate `cairn_ci` so leftover sources cannot change the published gate.
-
-### Stored data
-
-| Table | Role |
-|---|---|
-| `sources` | Directory or Git URI plus embedding fingerprint |
-| `documents` | Path, content hash, indexed/failed status |
-| `chunks` | Citation text, heading trail, line/page span, `vector`, `tsvector`, fingerprint |
-| `ingest_runs` | Async API ingest status |
-| `api_keys` | Hashed keys and scopes |
-| `audit_events` | Actor, action, target; no document bodies |
-| `schema_meta` | Embedding dimension and migration metadata |
-
-Cairn does not scrape a cluster continuously. Capture is an operator action. Search answers only from documents already ingested.
+- [Architecture](docs/architecture.md): surfaces, boot, search and ask, stored tables
+- [Ingest](docs/ingest.md): walk, hash skip, chunk, embed, replace
+- [Eval](docs/eval.md): golden set, record/replay, gate
+- [Snapshots](docs/snapshots.md): capture, redact, optional ingest
 
 ## Benchmarks
 
@@ -268,30 +231,39 @@ Published scale and profile numbers live in [docs/performance.md](docs/performan
 
 ## Docs
 
+Start here:
+
 - [Quickstart](docs/quickstart.md)
+- [Console and web walkthrough](docs/console.md)
 - [Install](docs/install.md)
-- [Why Cairn](docs/why.md)
+- [Configuration](docs/configuration.md)
+- [Architecture](docs/architecture.md)
+
+Operate:
+
+- [Ingest](docs/ingest.md)
 - [Eval guide](docs/eval.md)
-- [GitHub Action](docs/action.md)
-- [Starter](examples/starter/README.md)
-- [Results](docs/results/README.md)
-- [Demo transcript](docs/results/demo-transcript.txt)
 - [Golden sets](docs/golden-set.md)
 - [Snapshots](docs/snapshots.md)
-- [Interop](docs/interop.md)
-- [Ingest](docs/ingest.md)
 - [Backup](docs/backup.md)
 - [Upgrade](docs/upgrade.md)
 - [Operator errors](docs/errors.md)
-- [Performance](docs/performance.md)
-- [Configuration](docs/configuration.md)
-- [Security](docs/security.md)
-- [Failure modes](docs/failure-modes.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [Architecture](docs/architecture.md)
+- [Security](docs/security.md)
+- [GitHub Action](docs/action.md)
+- [Starter](examples/starter/README.md)
+
+Reference:
+
+- [Why Cairn](docs/why.md)
+- [Interop](docs/interop.md)
+- [Performance](docs/performance.md)
+- [Results](docs/results/README.md)
+- [Demo transcript](docs/results/demo-transcript.txt)
 - [Observability](docs/observability.md)
 - [Prompt injection](docs/prompt-injection.md)
 - [Threat model](docs/threat-model.md)
+- [Failure modes](docs/failure-modes.md)
 - [FAQ](docs/faq.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)

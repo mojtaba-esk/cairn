@@ -96,16 +96,22 @@ func (c Collector) Collect(ctx context.Context, req Request) ([]Line, []MetricSu
 		return nil
 	}
 	for _, path := range req.LogFiles {
+		remain := req.MaxRawBytes - used
+		if remain <= 0 {
+			return nil, nil, fmt.Errorf("raw capture exceeded %d bytes; narrow the window or sources", req.MaxRawBytes)
+		}
 		f, err := os.Open(path)
 		if err != nil {
 			return nil, nil, fmt.Errorf("open log file: %w", err)
 		}
-		parsed, err := ParseLogsReader(path, f, req.MaxRawBytes)
+		raw, err := io.ReadAll(io.LimitReader(f, remain+1))
 		_ = f.Close()
 		if err != nil {
 			return nil, nil, err
 		}
-		lines = append(lines, parsed...)
+		if err := add(path, raw); err != nil {
+			return nil, nil, err
+		}
 	}
 	if req.ComposeFile != "" {
 		args := []string{"compose"}

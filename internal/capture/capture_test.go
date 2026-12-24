@@ -24,13 +24,15 @@ func TestRedactPositiveAndNegative(t *testing.T) {
 		"user@example.com",
 		"AKIAIOSFODNN7EXAMPLE",
 		"card 4111111111111111",
+		"ghp_abcdefghijklmnopqrstuvwxyz1234",
+		"Authorization: Basic dXNlcjpwYXNzd29yZA==",
 	}
 	for _, in := range pos {
 		out, n := Redact(in)
 		if n.Total() == 0 {
 			t.Fatalf("expected redaction for %q -> %q", in, out)
 		}
-		if strings.Contains(out, "supersecretvalue") || strings.Contains(out, "s3cretpass") || strings.Contains(out, "user@example.com") {
+		if strings.Contains(out, "supersecretvalue") || strings.Contains(out, "s3cretpass") || strings.Contains(out, "user@example.com") || strings.Contains(out, "ghp_abcdefghijklmnopqrstuvwxyz1234") {
 			t.Fatalf("secret leaked: %q", out)
 		}
 	}
@@ -163,6 +165,36 @@ func TestParseComposeJSONLogs(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("missing payment failure line: %+v", lines)
+	}
+}
+
+func TestLooksSecretAfterPartialRedaction(t *testing.T) {
+	t.Parallel()
+	if !LooksSecret("token [REDACTED_TOKEN] leftover api_key=supersecretvalue99") {
+		t.Fatal("expected leftover secret to be detected")
+	}
+}
+
+func TestCollectLogFilesShareRawBudget(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.log")
+	b := filepath.Join(dir, "b.log")
+	payload := strings.Repeat("error timeout\n", 200)
+	if err := os.WriteFile(a, []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := Collector{}.Collect(context.Background(), Request{
+		LogFiles:    []string{a, b},
+		MaxRawBytes: int64(len(payload) + 10),
+		Since:       time.Now().Add(-time.Hour),
+		Until:       time.Now(),
+	})
+	if err == nil {
+		t.Fatal("expected combined log files to exceed the raw budget")
 	}
 }
 

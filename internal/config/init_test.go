@@ -9,7 +9,7 @@ import (
 
 func TestInitNonInteractiveProviders(t *testing.T) {
 	t.Parallel()
-	for _, p := range []string{"fake", "ollama", "openai", "anthropic"} {
+	for _, p := range []string{"fake", "ollama", "openai", "anthropic", "opencode"} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "cairn.yaml")
 		if err := Init(InitOptions{Path: path, Provider: p, NonInteractive: true}); err != nil {
@@ -19,13 +19,16 @@ func TestInitNonInteractiveProviders(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		if p == "anthropic" {
-			if cfg.Chat.Provider != "anthropic" {
-				t.Fatalf("%+v", cfg.Chat)
+		if p == "anthropic" || p == "opencode" {
+			if cfg.Chat.Provider != p {
+				t.Fatalf("%s chat %+v", p, cfg.Chat)
+			}
+			if cfg.Embed.Provider != "ollama" {
+				t.Fatalf("%s embed %+v", p, cfg.Embed)
 			}
 			continue
 		}
-		if p != "anthropic" && cfg.Embed.Provider != p {
+		if cfg.Embed.Provider != p {
 			t.Fatalf("%s embed %s", p, cfg.Embed.Provider)
 		}
 	}

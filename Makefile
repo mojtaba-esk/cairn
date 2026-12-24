@@ -19,7 +19,7 @@ test:
 	$(GO) test -short -race -count=1 ./...
 
 test-integration:
-	$(GO) test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp
+	$(GO) test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp ./internal/console
 
 test-e2e:
 	$(GO) test -race -count=1 -tags=e2e ./e2e/...

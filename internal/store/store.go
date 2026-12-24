@@ -375,6 +375,14 @@ func (s *Store) MarkDocumentFailed(ctx context.Context, sourceID uuid.UUID, path
 		VALUES ($1,$2,$3,$4,'failed',$5, now())
 		ON CONFLICT (source_id, path) DO UPDATE SET status='failed', error=EXCLUDED.error, content_hash=EXCLUDED.content_hash, updated_at=now()
 	`, uuid.New(), sourceID, path, hash, msg)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+		DELETE FROM chunks WHERE document_id IN (
+			SELECT id FROM documents WHERE source_id=$1 AND path=$2
+		)
+	`, sourceID, path)
 	return err
 }
 
@@ -552,6 +560,22 @@ func (s *Store) DeleteNamedAPIKeys(ctx context.Context, names []string) error {
 	return err
 }
 
+// DeleteAPIKeysWithPrefix removes stored hashes whose names start with prefix.
+func (s *Store) DeleteAPIKeysWithPrefix(ctx context.Context, prefix string) error {
+	if prefix == "" {
+		return fmt.Errorf("prefix is required")
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM api_keys WHERE name LIKE $1`, prefix+"%")
+	return err
+}
+
+// LookupAPIKey loads one stored key by hash.
+func (s *Store) LookupAPIKey(ctx context.Context, hash []byte) (APIKey, error) {
+	var k APIKey
+	err := s.pool.QueryRow(ctx, `SELECT name, hash, scopes FROM api_keys WHERE hash=$1`, hash).Scan(&k.Name, &k.Hash, &k.Scopes)
+	return k, err
+}
+
 // ListAPIKeyHashes returns stored key hashes.
 func (s *Store) ListAPIKeyHashes(ctx context.Context) ([][]byte, error) {
 	keys, err := s.ListAPIKeys(ctx)
@@ -591,7 +615,7 @@ func (s *Store) GetChunk(ctx context.Context, id uuid.UUID) (Chunk, error) {
 		       c.start_line, c.end_line, c.page, c.token_count, c.embedding_fingerprint, d.path
 		FROM chunks c
 		JOIN documents d ON d.id = c.document_id
-		WHERE c.id=$1
+		WHERE c.id=$1 AND d.status='indexed'
 	`, id).Scan(&c.ID, &c.DocumentID, &c.Ordinal, &c.Text, &c.HeadingTrail, &c.HeadingAnchor,
 		&c.StartLine, &c.EndLine, &c.Page, &c.TokenCount, &c.EmbeddingFingerprint, &c.Path)
 	return c, err
@@ -615,12 +639,24 @@ func (s *Store) ListChunksByDocument(ctx context.Context, documentID uuid.UUID) 
 	return scanChunks(rows, "")
 }
 
-// DocumentText concatenates chunk bodies for a document path.
+// DocumentText concatenates chunk bodies for a unique indexed document path.
 func (s *Store) DocumentText(ctx context.Context, path string) (string, error) {
+	var sources int
+	if err := s.pool.QueryRow(ctx, `
+		SELECT COUNT(DISTINCT source_id) FROM documents WHERE path=$1 AND status='indexed'
+	`, path).Scan(&sources); err != nil {
+		return "", err
+	}
+	if sources == 0 {
+		return "", nil
+	}
+	if sources > 1 {
+		return "", fmt.Errorf("ambiguous document path")
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.text FROM chunks c
 		JOIN documents d ON d.id = c.document_id
-		WHERE d.path=$1
+		WHERE d.path=$1 AND d.status='indexed'
 		ORDER BY c.ordinal
 	`, path)
 	if err != nil {

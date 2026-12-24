@@ -8,10 +8,13 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/pprof"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -23,10 +26,14 @@ import (
 	"github.com/mojtaba-esk/cairn/internal/cairnmcp"
 	"github.com/mojtaba-esk/cairn/internal/config"
 	"github.com/mojtaba-esk/cairn/internal/generate"
+	"github.com/mojtaba-esk/cairn/internal/ingest"
 	"github.com/mojtaba-esk/cairn/internal/obs"
 	"github.com/mojtaba-esk/cairn/internal/provider"
+	"github.com/mojtaba-esk/cairn/internal/ssrf"
 	"github.com/mojtaba-esk/cairn/internal/store"
 )
+
+var requestIDRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 // Server is the HTTP front-end.
 type Server struct {
@@ -53,16 +60,8 @@ func New(a *app.App, log *slog.Logger, metrics *obs.Metrics) *Server {
 		ingestSem: make(chan struct{}, n),
 	}
 	if a.Store != nil {
-		var stale []string
-		for i := 0; i < 256; i++ {
-			stale = append(stale, fmt.Sprintf("config-%d", i), fmt.Sprintf("scoped-%d", i))
-		}
-		_ = a.Store.DeleteNamedAPIKeys(context.Background(), stale)
-		for i, k := range a.Cfg.Auth.Keys {
-			_ = a.Store.InsertAPIKey(context.Background(), fmt.Sprintf("config-%d", i), HashKey(k))
-		}
-		for i, sk := range a.Cfg.Auth.ScopedKeys {
-			_ = a.Store.InsertAPIKeyScoped(context.Background(), fmt.Sprintf("scoped-%d", i), HashKey(sk.Key), sk.Scopes)
+		if err := syncConfigKeys(a); err != nil && log != nil {
+			log.Error("api key sync failed", "err", err)
 		}
 	}
 	s.routes()
@@ -84,6 +83,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/sources/{id}/ingest", s.ingestSource)
 	s.mux.HandleFunc("GET /v1/ingest/runs/{id}", s.getRun)
 	s.mux.HandleFunc("POST /v1/search", s.search)
+	s.mux.HandleFunc("GET /v1/chat", s.chatCatalog)
 	s.mux.HandleFunc("POST /v1/ask", s.ask)
 	s.mux.HandleFunc("POST /v1/chat/completions", s.chatCompletions)
 	mcpHandler := cairnmcp.New(s.App).HTTPHandler()
@@ -112,7 +112,8 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	if err := s.App.Ready(r.Context()); err != nil {
-		writeProblem(w, http.StatusServiceUnavailable, "not ready", err.Error())
+		s.logInternal(r, "readyz", err)
+		writeProblem(w, http.StatusServiceUnavailable, "not ready", "not ready")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
@@ -121,7 +122,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listSources(w http.ResponseWriter, r *http.Request) {
 	srcs, err := s.App.Store.ListSources(r.Context())
 	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "list sources", err.Error())
+		s.writeInternal(w, r, "list sources", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sources": srcs})
@@ -136,13 +137,14 @@ func (s *Server) createSource(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid json", err.Error())
 		return
 	}
-	if body.Kind == "" || body.URI == "" {
-		writeProblem(w, http.StatusBadRequest, "invalid source", "kind and uri are required")
+	kind, uri, err := s.normalizeHTTPSource(r, body.Kind, body.URI)
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid source", err.Error())
 		return
 	}
-	src, err := s.App.Store.UpsertSource(r.Context(), body.Kind, body.URI, s.App.Embed.Fingerprint())
+	src, err := s.App.Store.UpsertSource(r.Context(), kind, uri, s.App.Embed.Fingerprint())
 	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "create source", err.Error())
+		s.writeInternal(w, r, "create source", err)
 		return
 	}
 	_ = s.App.Store.Audit(r.Context(), actorFrom(r.Context()), "create_source", src.ID.String())
@@ -156,7 +158,7 @@ func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.App.Store.DeleteSource(r.Context(), id); err != nil {
-		writeProblem(w, http.StatusInternalServerError, "delete source", err.Error())
+		s.writeInternal(w, r, "delete source", err)
 		return
 	}
 	_ = s.App.Store.Audit(r.Context(), actorFrom(r.Context()), "delete_source", id.String())
@@ -171,7 +173,11 @@ func (s *Server) ingestSource(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := s.App.Store.GetSource(r.Context(), id)
 	if err != nil {
-		writeProblem(w, http.StatusNotFound, "source not found", err.Error())
+		writeProblem(w, http.StatusNotFound, "source not found", "source not found")
+		return
+	}
+	if _, _, err := s.normalizeHTTPSource(r, src.Kind, src.URI); err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid source", err.Error())
 		return
 	}
 	select {
@@ -183,7 +189,7 @@ func (s *Server) ingestSource(w http.ResponseWriter, r *http.Request) {
 	run, err := s.App.Store.CreateRun(r.Context(), src.ID)
 	if err != nil {
 		<-s.ingestSem
-		writeProblem(w, http.StatusInternalServerError, "create run", err.Error())
+		s.writeInternal(w, r, "create run", err)
 		return
 	}
 	_ = s.App.Store.Audit(r.Context(), actorFrom(r.Context()), "ingest", src.URI)
@@ -193,6 +199,18 @@ func (s *Server) ingestSource(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) runIngest(ctx context.Context, src store.Source, run store.IngestRun, actor string) {
 	defer func() { <-s.ingestSem }()
+	defer func() {
+		if rec := recover(); rec != nil {
+			if s.Log != nil {
+				s.Log.Error("ingest panic", "recover", rec, "run_id", run.ID.String())
+			}
+			finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if err := s.App.Store.FinishRun(finishCtx, run.ID, "failed", "ingest panic"); err != nil && s.Log != nil {
+				s.Log.Error("finish ingest run", "err", err, "run_id", run.ID.String())
+			}
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	start := time.Now()
@@ -202,8 +220,10 @@ func (s *Server) runIngest(ctx context.Context, src store.Source, run store.Inge
 	switch src.Kind {
 	case "git":
 		_, ingestErr = pipe.IngestGit(ctx, src.URI)
-	default:
+	case "dir":
 		_, ingestErr = pipe.IngestPath(ctx, src.URI)
+	default:
+		ingestErr = fmt.Errorf("unsupported source kind")
 	}
 	if s.Metrics != nil {
 		s.Metrics.IngestDuration.Observe(time.Since(start).Seconds())
@@ -213,8 +233,16 @@ func (s *Server) runIngest(ctx context.Context, src store.Source, run store.Inge
 	if ingestErr != nil {
 		status = "failed"
 		msg = ingestErr.Error()
+		if ctx.Err() != nil {
+			status = "interrupted"
+			msg = "ingest timed out or was cancelled"
+		}
 	}
-	_ = s.App.Store.FinishRun(ctx, run.ID, status, msg)
+	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer finishCancel()
+	if err := s.App.Store.FinishRun(finishCtx, run.ID, status, msg); err != nil && s.Log != nil {
+		s.Log.Error("finish ingest run", "err", err, "run_id", run.ID.String())
+	}
 }
 
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +253,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.App.Store.GetRun(r.Context(), id)
 	if err != nil {
-		writeProblem(w, http.StatusNotFound, "run not found", err.Error())
+		writeProblem(w, http.StatusNotFound, "run not found", "run not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -239,9 +267,12 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid json", err.Error())
 		return
 	}
-	hits, err := s.App.Search(r.Context(), body.Query)
+	ctx, cancel := context.WithTimeout(r.Context(), s.searchDeadline())
+	defer cancel()
+	hits, err := s.App.Search(ctx, body.Query)
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "search failed", err.Error())
+		s.logInternal(r, "search failed", err)
+		writeProblem(w, http.StatusBadRequest, "search failed", publicAskError(err))
 		return
 	}
 	if s.Metrics != nil {
@@ -268,21 +299,37 @@ func apiHits(hits []store.Chunk) []map[string]any {
 
 func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Question string `json:"question"`
-		Stream   bool   `json:"stream"`
-		Debug    bool   `json:"debug"`
+		Question string          `json:"question"`
+		Stream   bool            `json:"stream"`
+		Debug    bool            `json:"debug"`
+		History  []generate.Turn `json:"history"`
+		Provider string          `json:"provider"`
+		Model    string          `json:"model"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "invalid json", err.Error())
 		return
 	}
-	if body.Stream {
-		s.askStream(w, r, body.Question, body.Debug)
+	history, err := generate.NormalizeHistory(body.History)
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid history", err.Error())
 		return
 	}
-	res, err := s.App.Ask(r.Context(), body.Question)
+	chat, _, err := s.App.ChatFor(app.ChatChoice{Provider: body.Provider, Model: body.Model})
 	if err != nil {
-		writeProblem(w, http.StatusBadGateway, "ask failed", err.Error())
+		writeProblem(w, http.StatusBadRequest, "invalid chat selection", err.Error())
+		return
+	}
+	if body.Stream {
+		s.askStream(w, r, body.Question, body.Debug, history, chat)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.askDeadline())
+	defer cancel()
+	res, err := s.App.AskHistoryChat(ctx, body.Question, history, chat)
+	if err != nil {
+		s.logInternal(r, "ask failed", err)
+		writeProblem(w, http.StatusBadGateway, "ask failed", publicAskError(err))
 		return
 	}
 	if res.Abstained && s.Metrics != nil {
@@ -310,34 +357,81 @@ func askPayload(r *http.Request, res app.AskResult, debug bool) map[string]any {
 	return payload
 }
 
-func (s *Server) askStream(w http.ResponseWriter, r *http.Request, question string, debug bool) {
-	hits, abstained, tokens, err := s.App.AskStream(r.Context(), question)
+func skipRequestTimeout(path string) bool {
+	switch {
+	case strings.HasPrefix(path, "/mcp"), strings.HasPrefix(path, "/debug/pprof"):
+		return true
+	case path == "/v1/ask", path == "/v1/chat/completions":
+		return true
+	default:
+		return false
+	}
+}
+
+func publicUIPath(path string) bool {
+	if path == "/" || path == "/ui" {
+		return true
+	}
+	return strings.HasPrefix(path, "/ui/") && path != "/ui/last-eval"
+}
+
+func (s *Server) chatCatalog(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.App.ListChat(r.Context()))
+}
+
+func (s *Server) askStream(w http.ResponseWriter, r *http.Request, question string, debug bool, history []generate.Turn, chat provider.Chat) {
+	ctx, cancel := context.WithTimeout(r.Context(), s.askDeadline())
+	defer cancel()
+	stream := newSSEStream(w)
+	stop := stream.keepAlive(ctx)
+	defer stop()
+	writeEvent := stream.event
+	status, _ := json.Marshal(map[string]any{"phase": "searching", "message": "Embedding the question and searching the index"})
+	writeEvent("status", string(status))
+
+	hits, err := s.App.Search(ctx, generate.RetrievalQuery(question, history))
 	if err != nil {
-		writeProblem(w, http.StatusBadGateway, "ask failed", err.Error())
+		s.logInternal(r, "search failed", err)
+		writeEvent("error", jsonString(publicAskError(err)))
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	flusher, _ := w.(http.Flusher)
-	flush := func() {
-		if flusher != nil {
-			flusher.Flush()
-		}
-	}
-	if abstained {
+	if generate.ShouldAbstain(generate.AbstainQuestion(question, history), hits, s.App.Cfg.Retrieve.MinScore, s.App.Cfg.Retrieve.MinCoverage) {
 		if s.Metrics != nil {
 			s.Metrics.Abstain.Inc()
 		}
 		res := app.AskResult{Answer: generate.AbstainMessage, Abstained: true, Citations: []generate.Citation{}, Hits: hits}
 		b, _ := json.Marshal(askPayload(r, res, debug))
-		_, _ = fmt.Fprintf(w, "event: done\ndata: %s\n\n", b)
-		flush()
+		writeEvent("done", string(b))
+		return
+	}
+	gen, _ := json.Marshal(map[string]any{
+		"phase":   "generating",
+		"message": fmt.Sprintf("Waiting for the chat model to write an answer from %d passages", len(hits)),
+		"hits":    len(hits),
+	})
+	writeEvent("status", string(gen))
+	if debug {
+		hb, _ := json.Marshal(map[string]any{"hits": apiHits(hits)})
+		writeEvent("retrieval", string(hb))
+	}
+	sys, user := generate.BuildPromptHistory(question, hits, history)
+	if chat == nil {
+		chat = s.App.Chat
+	}
+	tokens, err := chat.Generate(ctx, provider.ChatRequest{System: sys, User: user, Temperature: 0, MaxTokens: 512})
+	if err != nil {
+		s.logInternal(r, "ask failed", err)
+		writeEvent("error", jsonString(publicAskError(err)))
 		return
 	}
 	var text string
 	var usage provider.Usage
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
+			if ctx.Err() == context.DeadlineExceeded {
+				writeEvent("error", jsonString(publicAskError(ctx.Err())))
+			}
 			return
 		case tok, ok := <-tokens:
 			if !ok {
@@ -347,19 +441,17 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request, question stri
 					s.Metrics.InvalidCitation.Inc()
 				}
 				b, _ := json.Marshal(askPayload(r, res, debug))
-				_, _ = fmt.Fprintf(w, "event: done\ndata: %s\n\n", b)
-				flush()
+				writeEvent("done", string(b))
 				return
 			}
 			if tok.Err != nil {
-				_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", jsonString(tok.Err.Error()))
-				flush()
+				s.logInternal(r, "ask failed", tok.Err)
+				writeEvent("error", jsonString(publicAskError(tok.Err)))
 				return
 			}
 			if tok.Text != "" {
 				text += tok.Text
-				_, _ = fmt.Fprintf(w, "event: token\ndata: %s\n\n", jsonString(tok.Text))
-				flush()
+				writeEvent("token", jsonString(tok.Text))
 			}
 			if tok.Done {
 				usage = tok.Usage
@@ -393,11 +485,13 @@ func writeProblem(w http.ResponseWriter, code int, title, detail string) {
 func (s *Server) logReq(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		next.ServeHTTP(w, r)
+		sw := wrapStatus(w)
+		next.ServeHTTP(sw, r)
 		if s.Log != nil {
 			s.Log.Info("request",
 				"method", r.Method,
 				"path", r.URL.Path,
+				"status", sw.status(),
 				"request_id", r.Header.Get("X-Request-ID"),
 				"duration_ms", time.Since(start).Milliseconds(),
 			)
@@ -412,9 +506,14 @@ func (s *Server) metrics(next http.Handler) http.Handler {
 			defer s.Metrics.InFlight.Dec()
 		}
 		start := time.Now()
-		next.ServeHTTP(w, r)
+		sw := wrapStatus(w)
+		next.ServeHTTP(sw, r)
 		if s.Metrics != nil {
-			s.Metrics.RequestDuration.WithLabelValues(r.Method, r.URL.Path, "200").Observe(time.Since(start).Seconds())
+			route := r.Pattern
+			if route == "" {
+				route = "unmatched"
+			}
+			s.Metrics.RequestDuration.WithLabelValues(r.Method, route, fmt.Sprintf("%d", sw.status())).Observe(time.Since(start).Seconds())
 		}
 	})
 }
@@ -422,7 +521,7 @@ func (s *Server) metrics(next http.Handler) http.Handler {
 func (s *Server) requestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-ID")
-		if id == "" {
+		if !requestIDRE.MatchString(id) {
 			var b [8]byte
 			_, _ = rand.Read(b[:])
 			id = hex.EncodeToString(b[:])
@@ -437,7 +536,9 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				s.Log.Error("panic", "recover", rec)
+				if s.Log != nil {
+					s.Log.Error("panic", "recover", rec)
+				}
 				writeProblem(w, http.StatusInternalServerError, "internal error", "panic")
 			}
 		}()
@@ -452,8 +553,9 @@ func (s *Server) timeout(next http.Handler) http.Handler {
 	}
 	timed := http.TimeoutHandler(next, d, `{"title":"timeout"}`)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Streamable HTTP MCP sessions outlive a single JSON request timeout.
-		if strings.HasPrefix(r.URL.Path, "/mcp") || strings.HasPrefix(r.URL.Path, "/debug/pprof") {
+		// TimeoutHandler buffers the full body, which blocks SSE flushes.
+		// MCP sessions and pprof also outlive a single JSON request timeout.
+		if skipRequestTimeout(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -480,17 +582,28 @@ func HashKey(k string) []byte {
 
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || publicUIPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/metrics" && !s.App.Cfg.Auth.Enabled {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/debug/pprof") && s.App.Cfg.Obs.PprofEnabled && !s.App.Cfg.Auth.Enabled {
+			writeProblem(w, http.StatusForbidden, "forbidden", "pprof requires auth.enabled")
 			return
 		}
 		if !s.App.Cfg.Auth.Enabled {
+			if !s.limit.allow("ip:" + clientIP(r)) {
+				writeProblem(w, http.StatusTooManyRequests, "rate limited", "too many requests")
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
-		h := r.Header.Get("Authorization")
-		key := strings.TrimPrefix(h, "Bearer ")
-		if key == "" || key == h {
+		key, okBearer := bearerToken(r.Header.Get("Authorization"))
+		if !okBearer {
 			writeProblem(w, http.StatusUnauthorized, "unauthorized", "missing bearer token")
 			return
 		}
@@ -513,19 +626,20 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			}
 		}
 		if s.App.Store != nil {
-			if keys, err := s.App.Store.ListAPIKeys(r.Context()); err == nil {
-				for _, stored := range keys {
-					if subtle.ConstantTimeCompare(got, stored.Hash) == 1 {
-						ok = true
-						if stored.Name != "" {
-							actor = stored.Name
-						}
-						if len(stored.Scopes) > 0 {
-							scopes = stored.Scopes
-						} else if len(scopes) == 0 {
-							scopes = []string{"admin"}
-						}
-					}
+			stored, err := s.App.Store.LookupAPIKey(r.Context(), got)
+			if err != nil && !errorsIsNoRows(err) {
+				s.writeInternal(w, r, "auth lookup", err)
+				return
+			}
+			if err == nil && subtle.ConstantTimeCompare(got, stored.Hash) == 1 {
+				ok = true
+				if stored.Name != "" {
+					actor = stored.Name
+				}
+				if len(stored.Scopes) > 0 {
+					scopes = stored.Scopes
+				} else if len(scopes) == 0 {
+					scopes = []string{"admin"}
 				}
 			}
 		}
@@ -538,7 +652,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			writeProblem(w, http.StatusForbidden, "forbidden", "api key missing "+need+" scope")
 			return
 		}
-		if !s.limit.allow(key) {
+		if !s.limit.allow(hex.EncodeToString(got)) {
 			writeProblem(w, http.StatusTooManyRequests, "rate limited", "too many requests")
 			return
 		}
@@ -554,7 +668,7 @@ func requiredScope(r *http.Request) string {
 	switch {
 	case strings.HasPrefix(path, "/mcp"):
 		return "read"
-	case path == "/v1/search" || path == "/v1/ask" || path == "/v1/chat/completions":
+	case path == "/v1/search" || path == "/v1/ask" || path == "/v1/chat" || path == "/v1/chat/completions" || path == "/ui/last-eval":
 		return "read"
 	case path == "/v1/sources" && r.Method == http.MethodGet:
 		return "read"
@@ -598,10 +712,30 @@ func (r *rateLimiter) allow(key string) bool {
 	r.last[key] = now
 	if tok < 1 {
 		r.tokens[key] = tok
+		r.evictLocked(now)
 		return false
 	}
 	r.tokens[key] = tok - 1
+	r.evictLocked(now)
 	return true
+}
+
+func (r *rateLimiter) evictLocked(now time.Time) {
+	if len(r.last) < 4096 {
+		for key, last := range r.last {
+			if now.Sub(last) > 10*time.Minute {
+				delete(r.last, key)
+				delete(r.tokens, key)
+			}
+		}
+		return
+	}
+	for key, last := range r.last {
+		if now.Sub(last) > time.Minute {
+			delete(r.last, key)
+			delete(r.tokens, key)
+		}
+	}
 }
 
 type actorCtxKey struct{}
@@ -615,4 +749,179 @@ func actorFrom(ctx context.Context) string {
 		return v
 	}
 	return "anonymous"
+}
+
+func syncConfigKeys(a *app.App) error {
+	ctx := context.Background()
+	if err := a.Store.DeleteAPIKeysWithPrefix(ctx, "config-"); err != nil {
+		return err
+	}
+	if err := a.Store.DeleteAPIKeysWithPrefix(ctx, "scoped-"); err != nil {
+		return err
+	}
+	for i, k := range a.Cfg.Auth.Keys {
+		if err := a.Store.InsertAPIKey(ctx, fmt.Sprintf("config-%d", i), HashKey(k)); err != nil {
+			return err
+		}
+	}
+	for i, sk := range a.Cfg.Auth.ScopedKeys {
+		if err := a.Store.InsertAPIKeyScoped(ctx, fmt.Sprintf("scoped-%d", i), HashKey(sk.Key), sk.Scopes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) normalizeHTTPSource(r *http.Request, kind, uri string) (string, string, error) {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	uri = strings.TrimSpace(uri)
+	if kind == "" || uri == "" {
+		return "", "", fmt.Errorf("kind and uri are required")
+	}
+	switch kind {
+	case "git":
+		guard := ssrf.Guard{AllowPrivate: s.App.Cfg.Ingest.AllowPrivate, Allowlist: s.App.Cfg.Ingest.URLAllowlist}
+		if _, err := guard.CheckURL(r.Context(), uri); err != nil {
+			return "", "", fmt.Errorf("git url blocked")
+		}
+		return kind, uri, nil
+	case "dir":
+		resolved, err := ingest.ConfineDir(uri, s.App.Cfg.Ingest.AllowedRoots)
+		if err != nil {
+			return "", "", fmt.Errorf("directory is outside ingest.allowed_roots")
+		}
+		return kind, resolved, nil
+	default:
+		return "", "", fmt.Errorf("kind must be dir or git")
+	}
+}
+
+func (s *Server) writeInternal(w http.ResponseWriter, r *http.Request, title string, err error) {
+	s.logInternal(r, title, err)
+	writeProblem(w, http.StatusInternalServerError, title, "internal error")
+}
+
+func (s *Server) logInternal(r *http.Request, title string, err error) {
+	if s.Log == nil || err == nil {
+		return
+	}
+	s.Log.Error(title, "err", err, "request_id", r.Header.Get("X-Request-ID"))
+}
+
+func (s *Server) askDeadline() time.Duration {
+	d := s.App.Cfg.Embed.Timeout + s.App.Cfg.Chat.Timeout
+	if d <= 0 {
+		return 3 * time.Minute
+	}
+	return d
+}
+
+func (s *Server) searchDeadline() time.Duration {
+	if s.App.Cfg.Embed.Timeout > 0 {
+		return s.App.Cfg.Embed.Timeout
+	}
+	return time.Minute
+}
+
+func publicClientError(err error) string {
+	if err == nil {
+		return "request failed"
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "fingerprint mismatch"):
+		return "embedding fingerprint mismatch: run cairn reindex"
+	case strings.Contains(msg, "dimension"):
+		return "embedding dimension mismatch: run cairn doctor"
+	default:
+		return "request failed"
+	}
+}
+
+func publicAskError(err error) string {
+	if err == nil {
+		return "ask failed"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "canceled"
+	}
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Timeout") || strings.Contains(err.Error(), "timeout") {
+		return "The model did not respond in time. Stop and try again, or check the selected chat provider."
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "api key missing"):
+		return msg
+	case strings.Contains(msg, "unknown chat provider") || strings.Contains(msg, "invalid chat model"):
+		return msg
+	case strings.Contains(msg, "status 401"):
+		return "The chat provider rejected the API key."
+	case strings.Contains(msg, "status 402"):
+		return "The chat provider account has no remaining credit."
+	case strings.Contains(msg, "status 403"):
+		return "The chat provider refused this model or key."
+	case strings.Contains(msg, "status 429"):
+		return "The chat provider rate-limited this request."
+	}
+	return publicClientError(err)
+}
+
+func bearerToken(h string) (string, bool) {
+	scheme, token, ok := strings.Cut(strings.TrimSpace(h), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	token = strings.TrimSpace(token)
+	return token, token != ""
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func errorsIsNoRows(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "no rows") || strings.Contains(err.Error(), "not found"))
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func wrapStatus(w http.ResponseWriter) *statusWriter {
+	if sw, ok := w.(*statusWriter); ok {
+		return sw
+	}
+	return &statusWriter{ResponseWriter: w, code: http.StatusOK}
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.code = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.code == 0 {
+		w.code = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *statusWriter) status() int {
+	if w.code == 0 {
+		return http.StatusOK
+	}
+	return w.code
 }

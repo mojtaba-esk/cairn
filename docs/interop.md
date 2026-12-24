@@ -41,7 +41,7 @@ IDE and desktop client configs were not re-verified in this campaign. Use the of
 
 ## OpenAI-compatible chat
 
-`POST /v1/chat/completions` routes the **last user message** to Cairn `ask`. Earlier turns are ignored.
+`POST /v1/chat/completions` treats the **last user message** as the question. Earlier user and assistant turns are kept as chat history so follow-ups keep context.
 
 Citations are returned in the extension fields `cairn_citations` and `cairn_abstained`. Streaming uses standard `data:` chunks and ends with `data: [DONE]`.
 

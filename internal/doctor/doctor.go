@@ -105,27 +105,57 @@ func checkProvider(ctx context.Context, role string, p config.ProviderConfig) []
 		if base == "" {
 			base = "http://127.0.0.1:11434"
 		}
-		return []Check{probe(ctx, name, strings.TrimRight(base, "/")+"/api/tags", "start Ollama and pull "+p.Model)}
+		return []Check{probe(ctx, name, strings.TrimRight(base, "/")+"/api/tags", "start Ollama and pull "+p.Model, nil)}
 	case "openai":
 		base := p.BaseURL
 		if base == "" {
 			base = "https://api.openai.com/v1"
 		}
-		return []Check{probe(ctx, name, strings.TrimRight(base, "/")+"/models", "set CAIRN_"+strings.ToUpper(role)+"_API_KEY and a reachable OpenAI-compatible base URL")}
+		return []Check{probe(ctx, name, strings.TrimRight(base, "/")+"/models", "set CAIRN_"+strings.ToUpper(role)+"_API_KEY or OPENAI_API_KEY and a reachable OpenAI-compatible base URL", bearer(p.APIKey))}
+	case "opencode":
+		if p.APIKey == "" {
+			return []Check{{Name: name, Detail: "opencode api key missing", Fix: "set CAIRN_CHAT_API_KEY or OPENCODE_API_KEY"}}
+		}
+		base := p.BaseURL
+		if base == "" {
+			base = "https://opencode.ai/inference/openai/v1"
+		}
+		headers := bearer(p.APIKey)
+		headers["x-opencode-session"] = "ses_cairn_doctor"
+		return []Check{probe(ctx, name, strings.TrimRight(base, "/")+"/models", "check the OpenCode key, Console or Go base URL, and model access", headers)}
 	case "anthropic":
 		if p.APIKey == "" {
-			return []Check{{Name: name, Detail: "anthropic api key missing", Fix: "set CAIRN_CHAT_API_KEY"}}
+			return []Check{{Name: name, Detail: "anthropic api key missing", Fix: "set CAIRN_CHAT_API_KEY or ANTHROPIC_API_KEY"}}
 		}
-		return []Check{{Name: name, OK: true, Detail: "anthropic chat configured"}}
+		base := p.BaseURL
+		if base == "" {
+			base = "https://api.anthropic.com"
+		}
+		return []Check{probe(ctx, name, strings.TrimRight(base, "/")+"/v1/models", "set a valid Anthropic key", map[string]string{
+			"x-api-key":         p.APIKey,
+			"anthropic-version": "2023-06-01",
+		})}
 	default:
-		return []Check{{Name: name, Detail: "unknown provider " + p.Provider, Fix: "use fake, openai, ollama, or anthropic"}}
+		return []Check{{Name: name, Detail: "unknown provider " + p.Provider, Fix: "use fake, openai, ollama, anthropic, or opencode"}}
 	}
 }
 
-func probe(ctx context.Context, name, url, fix string) Check {
+func bearer(key string) map[string]string {
+	if key == "" {
+		return nil
+	}
+	return map[string]string{"Authorization": "Bearer " + key}
+}
+
+func probe(ctx context.Context, name, url, fix string, headers map[string]string) Check {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return Check{Name: name, Detail: err.Error(), Fix: fix}
+	}
+	req.Header.Set("User-Agent", "cairn")
+	req.Header.Set("Accept", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
 	resp, err := client.Do(req)

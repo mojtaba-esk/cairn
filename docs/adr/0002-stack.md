@@ -28,7 +28,7 @@ The brief requires the latest stable Go, standard-library HTTP, pgx, slog, and p
 | Integration tests | testcontainers-go postgres module | v0.45.0 | Real pgvector in CI |
 | OpenAPI tests | kin-openapi | v0.154.0 | OpenAPI 3.1 request/response validation |
 | Anthropic chat | `anthropic-sdk-go` | v2.25.0 | Official SDK; chat only |
-| OpenAI-compatible + Ollama | thin `net/http` clients | — | Avoid a vendor SDK for a compatible subset |
+| OpenAI-compatible + Ollama + OpenCode | thin `net/http` clients | — | Avoid a vendor SDK for a compatible subset. OpenCode uses Chat Completions |
 
 Prefer the standard library when it is good enough. OpenAI-compatible embeddings and chat are a small JSON HTTP surface; a thin client keeps retries, timeouts, and cassette recording under our control.
 

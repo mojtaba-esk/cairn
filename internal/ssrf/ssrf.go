@@ -31,9 +31,6 @@ func (g Guard) CheckURL(ctx context.Context, raw string) (*url.URL, error) {
 	if host == "" {
 		return nil, fmt.Errorf("url missing host")
 	}
-	if g.allowed(host) {
-		return u, nil
-	}
 	lookup := g.LookupIP
 	if lookup == nil {
 		lookup = defaultLookup
@@ -46,6 +43,12 @@ func (g Guard) CheckURL(ctx context.Context, raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("resolve %s: no addresses", host)
 	}
 	for _, ip := range ips {
+		if metadataIP(ip) {
+			return nil, fmt.Errorf("blocked address %s for host %s", ip, host)
+		}
+		if g.allowed(host) {
+			continue
+		}
 		if blocked(ip) && !g.AllowPrivate {
 			return nil, fmt.Errorf("blocked address %s for host %s", ip, host)
 		}
@@ -82,7 +85,7 @@ func defaultLookup(ctx context.Context, host string) ([]net.IP, error) {
 func (g Guard) HTTPClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -96,15 +99,27 @@ func (g Guard) HTTPClient() *http.Client {
 			if err != nil {
 				return nil, err
 			}
-			for _, ip := range ips {
-				if blocked(ip) && !g.AllowPrivate && !g.allowed(host) {
-					return nil, fmt.Errorf("blocked address %s for host %s", ip, host)
-				}
-			}
 			if len(ips) == 0 {
 				return nil, fmt.Errorf("resolve %s: no addresses", host)
 			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+			var last error
+			for _, ip := range ips {
+				if metadataIP(ip) {
+					return nil, fmt.Errorf("blocked address %s for host %s", ip, host)
+				}
+				if blocked(ip) && !g.AllowPrivate && !g.allowed(host) {
+					return nil, fmt.Errorf("blocked address %s for host %s", ip, host)
+				}
+				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if err == nil {
+					return conn, nil
+				}
+				last = err
+			}
+			if last == nil {
+				last = fmt.Errorf("resolve %s: no addresses", host)
+			}
+			return nil, last
 		},
 	}
 	return &http.Client{
@@ -127,11 +142,12 @@ func blocked(ip net.IP) bool {
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
 		return true
 	}
-	// Cloud metadata
+	return metadataIP(ip)
+}
+
+func metadataIP(ip net.IP) bool {
 	if ip4 := ip.To4(); ip4 != nil {
-		if ip4[0] == 169 && ip4[1] == 254 {
-			return true
-		}
+		return ip4[0] == 169 && ip4[1] == 254
 	}
 	return false
 }

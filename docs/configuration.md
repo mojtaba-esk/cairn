@@ -2,7 +2,7 @@
 
 Cairn loads `cairn.yaml` if present, then applies `CAIRN_*` environment overrides. Unknown YAML fields are rejected.
 
-Secrets belong in environment variables: `CAIRN_EMBED_API_KEY`, `CAIRN_CHAT_API_KEY`, `CAIRN_AUTH_KEYS`.
+Secrets belong in environment variables: `CAIRN_EMBED_API_KEY`, `CAIRN_CHAT_API_KEY`, `CAIRN_AUTH_KEYS`. If a chat or embed key is empty, Cairn also reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENCODE_API_KEY` for the matching provider. `CAIRN_*` wins.
 
 Other `CAIRN_*` overrides include `CAIRN_DATABASE_URL`, `CAIRN_EMBED_PROVIDER`, `CAIRN_EMBED_MODEL`, `CAIRN_EMBED_DIM`, `CAIRN_EMBED_BASE_URL`, `CAIRN_CHAT_PROVIDER`, `CAIRN_CHAT_MODEL`, `CAIRN_CHAT_BASE_URL`, `CAIRN_SERVER_ADDR`, `CAIRN_OBS_LEVEL`, `CAIRN_OTLP_ENDPOINT`, and `CAIRN_INGEST_SECRETS_MODE`.
 
@@ -11,7 +11,7 @@ Other `CAIRN_*` overrides include `CAIRN_DATABASE_URL`, `CAIRN_EMBED_PROVIDER`, 
 | `database.url` | `postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable` | Matches Compose host port 5433. Override with `CAIRN_DATABASE_URL`. |
 | `embed.provider` | `fake` | `fake`, `openai`, `ollama` |
 | `embed.dim` | `384` | Must be 1..2000 |
-| `chat.provider` | `fake` | `fake`, `openai`, `ollama`, `anthropic` |
+| `chat.provider` | `fake` | `fake`, `openai`, `ollama`, `anthropic`, `opencode` |
 | `retrieve.top_k` | `5` | |
 | `retrieve.diversity_cap` | `6` | Max chunks kept per document after fusion |
 | `retrieve.rrf_k` | `60` | |
@@ -28,7 +28,10 @@ Other `CAIRN_*` overrides include `CAIRN_DATABASE_URL`, `CAIRN_EMBED_PROVIDER`, 
 | `ingest.secrets_mode` | `redact` | `redact`, `skip`, or `fail` when the capture redactor finds secrets. Override with `CAIRN_INGEST_SECRETS_MODE` |
 | `ingest.include` | docs, Go, YAML/JSON/TOML, RST/AsciiDoc | See [ingest](ingest.md) |
 | `ingest.max_file_bytes` | `8388608` | 8 MiB |
-| `server.ui_enabled` | `false` | Serves the read-only `/ui` debug page |
+| `ingest.allowed_roots` | process working directory | HTTP directory sources must stay inside one of these roots. CLI and console ingest are unchanged. Override with `CAIRN_INGEST_ALLOWED_ROOTS`. |
+| `server.addr` | `127.0.0.1:8080` | Loopback by default. Compose and Helm set `:8080` inside the container. |
+| `server.write_timeout` | `0` | `0` keeps SSE streams alive. Per-request deadlines still apply to JSON routes. |
+| `server.ui_enabled` | `false` | Serves the `/ui` chat page. `cairn web` and `cairn serve --ui` turn this on for that process |
 | `obs.pprof_enabled` | `false` | Serves `/debug/pprof/` when true |
 | `auth.enabled` | `false` | Static bearer keys, hashed at rest |
 | `auth.keys` | `[]` | Legacy keys; treated as `admin` |
@@ -37,6 +40,6 @@ Other `CAIRN_*` overrides include `CAIRN_DATABASE_URL`, `CAIRN_EMBED_PROVIDER`, 
 | `eval.cassette_dir` | `eval/cassettes` | |
 | `eval.judge_enabled` | `false` | Optional noisy LLM judge |
 
-`cairn init` writes a starter file.
+`cairn init` writes a starter file. `cairn init --provider opencode` writes an OpenCode chat config. OpenCode Console uses `https://opencode.ai/inference/openai/v1`. OpenCode Go uses `https://opencode.ai/inference/go/openai/v1`. Anthropic and OpenCode are chat-only; keep a separate embedder.
 
-Changing embedding provider, model, or dimension requires `cairn reindex` and a fresh ingest.
+Changing embedding provider, model, or dimension requires `cairn reindex` and a fresh ingest. Chat provider or model changes do not.

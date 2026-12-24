@@ -33,6 +33,9 @@ func TestFTSQueryDropsStopwords(t *testing.T) {
 	if got != "fail | over | payments | database" {
 		t.Fatalf("got %q", got)
 	}
+	if FTSQuery("???") != "" {
+		t.Fatalf("punctuation query should be empty, got %q", FTSQuery("???"))
+	}
 }
 
 func TestRRFProperty(t *testing.T) {

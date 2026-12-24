@@ -29,6 +29,8 @@ spec:
               value: fake
             - name: CAIRN_CHAT_PROVIDER
               value: fake
+            - name: CAIRN_SERVER_ADDR
+              value: ":8080"
           readinessProbe:
             httpGet:
               path: /readyz

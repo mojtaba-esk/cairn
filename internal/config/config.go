@@ -88,6 +88,7 @@ type IngestConfig struct {
 	SecretsMode      string   `yaml:"secrets_mode"`
 	AllowPrivate     bool     `yaml:"allow_private_urls"`
 	URLAllowlist     []string `yaml:"url_allowlist"`
+	AllowedRoots     []string `yaml:"allowed_roots"`
 }
 
 // ScopedKey is an API key with explicit scopes. Legacy keys without scopes are admin.
@@ -122,9 +123,9 @@ type EvalConfig struct {
 func Default() Config {
 	return Config{
 		Server: ServerConfig{
-			Addr:           ":8080",
+			Addr:           "127.0.0.1:8080",
 			ReadTimeout:    30 * time.Second,
-			WriteTimeout:   120 * time.Second,
+			WriteTimeout:   0,
 			IdleTimeout:    120 * time.Second,
 			RequestTimeout: 60 * time.Second,
 			MaxBodyBytes:   1 << 20,
@@ -159,7 +160,7 @@ func Default() Config {
 				"**/*.go", "**/*.yaml", "**/*.yml", "**/*.json", "**/*.toml",
 				"**/*.rst", "**/*.adoc", "**/*.asciidoc",
 			},
-			Exclude:          []string{"**/.git/**", "**/node_modules/**"},
+			Exclude:          []string{"**/.git/**", "**/node_modules/**", "**/cairn.yaml", "**/.env", "**/.env.*"},
 			MaxFileBytes:     8 << 20,
 			RespectGitignore: true,
 			SecretsMode:      "redact",
@@ -218,9 +219,42 @@ func applyEnv(cfg *Config) {
 	}
 	if v, ok := os.LookupEnv("CAIRN_AUTH_KEYS"); ok && v != "" {
 		cfg.Auth.Enabled = true
-		cfg.Auth.Keys = strings.Split(v, ",")
+		var keys []string
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				keys = append(keys, part)
+			}
+		}
+		cfg.Auth.Keys = keys
 	}
 	set("CAIRN_INGEST_SECRETS_MODE", &cfg.Ingest.SecretsMode)
+	if v, ok := os.LookupEnv("CAIRN_INGEST_ALLOWED_ROOTS"); ok && v != "" {
+		var roots []string
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				roots = append(roots, part)
+			}
+		}
+		cfg.Ingest.AllowedRoots = roots
+	}
+	fallbackKey(&cfg.Embed.APIKey, cfg.Embed.Provider)
+	fallbackKey(&cfg.Chat.APIKey, cfg.Chat.Provider)
+}
+
+func fallbackKey(dst *string, provider string) {
+	if *dst != "" {
+		return
+	}
+	switch provider {
+	case "openai":
+		*dst = os.Getenv("OPENAI_API_KEY")
+	case "anthropic":
+		*dst = os.Getenv("ANTHROPIC_API_KEY")
+	case "opencode":
+		*dst = os.Getenv("OPENCODE_API_KEY")
+	}
 }
 
 // Validate checks required fields and safe ranges.
@@ -238,7 +272,7 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("unknown embed.provider %q", c.Embed.Provider))
 	}
 	switch c.Chat.Provider {
-	case "fake", "openai", "ollama", "anthropic":
+	case "fake", "openai", "ollama", "anthropic", "opencode":
 	default:
 		errs = append(errs, fmt.Errorf("unknown chat.provider %q", c.Chat.Provider))
 	}
@@ -321,12 +355,34 @@ func (c Config) Redacted() Config {
 		}
 		out.Auth.ScopedKeys = scoped
 	}
+	out.Database.URL = redactDatabaseURL(out.Database.URL)
 	return out
+}
+
+func redactDatabaseURL(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		return "***"
+	}
+	at := strings.LastIndex(rest, "@")
+	if at < 0 {
+		return raw
+	}
+	userinfo := rest[:at]
+	host := rest[at+1:]
+	user, _, hasPass := strings.Cut(userinfo, ":")
+	if !hasPass {
+		return raw
+	}
+	return scheme + "://" + user + ":***@" + host
 }
 
 const starterYAML = `# Cairn starter configuration. Secrets belong in environment variables.
 server:
-  addr: ":8080"
+  addr: "127.0.0.1:8080"
 database:
   url: postgres://cairn:cairn@localhost:5433/cairn?sslmode=disable
 embed:
@@ -350,5 +406,5 @@ func WriteStarter(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s already exists", path)
 	}
-	return os.WriteFile(path, []byte(starterYAML), 0o644)
+	return os.WriteFile(path, []byte(starterYAML), 0o600)
 }

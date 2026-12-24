@@ -15,6 +15,14 @@ func TestFormatFailedIncludesFix(t *testing.T) {
 	}
 }
 
+func TestOpenCodeDoctorRequiresKey(t *testing.T) {
+	t.Parallel()
+	checks := checkProvider(t.Context(), "chat", config.ProviderConfig{Provider: "opencode"})
+	if len(checks) != 1 || checks[0].OK || !strings.Contains(checks[0].Detail, "api key missing") {
+		t.Fatalf("%+v", checks)
+	}
+}
+
 func TestConfigCheck(t *testing.T) {
 	t.Parallel()
 	cfg := config.Default()

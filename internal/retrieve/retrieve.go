@@ -272,7 +272,7 @@ func FTSQuery(q string) string {
 		terms = append(terms, "dlq")
 	}
 	if len(terms) == 0 {
-		return q
+		return ""
 	}
 	return strings.Join(terms, " | ")
 }

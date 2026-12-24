@@ -41,17 +41,44 @@ var markerRE = regexp.MustCompile(`\[(\d+)\]`)
 
 // BuildPrompt packs retrieved chunks as quoted data.
 func BuildPrompt(question string, hits []store.Chunk) (system, user string) {
+	return BuildPromptHistory(question, hits, nil)
+}
+
+// BuildPromptHistory is BuildPrompt plus prior turns for a follow-up question.
+func BuildPromptHistory(question string, hits []store.Chunk, history []Turn) (system, user string) {
 	var b strings.Builder
+	sys := systemPrompt
+	if len(history) > 0 {
+		sys += "\nUse the prior conversation only to interpret the current question."
+		b.WriteString("Prior conversation:\n")
+		for _, t := range history {
+			label := "User"
+			if t.Role == "assistant" {
+				label = "Assistant"
+			}
+			b.WriteString(label)
+			b.WriteString(": ")
+			b.WriteString(neutralizeDelimiters(t.Content))
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
+	}
 	b.WriteString("Question:\n")
-	b.WriteString(question)
+	b.WriteString(neutralizeDelimiters(question))
 	b.WriteString("\n\nSources:\n")
 	for i, h := range hits {
 		fmt.Fprintf(&b, "<<<SOURCE %d path=%q heading=%q lines=%d-%d>>>\n", i+1, h.Path, strings.Join(h.HeadingTrail, " / "), h.StartLine, h.EndLine)
-		b.WriteString(h.Text)
+		b.WriteString(neutralizeDelimiters(h.Text))
 		b.WriteString("\n<<<END SOURCE>>>\n")
 		fmt.Fprintf(&b, "[%d]\n\n", i+1)
 	}
-	return systemPrompt, b.String()
+	return sys, b.String()
+}
+
+func neutralizeDelimiters(s string) string {
+	s = strings.ReplaceAll(s, "<<<", "‹‹‹")
+	s = strings.ReplaceAll(s, ">>>", "›››")
+	return s
 }
 
 // ParseCitations extracts [n] markers and maps them onto hits.
