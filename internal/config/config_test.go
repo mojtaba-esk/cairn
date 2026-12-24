@@ -35,7 +35,27 @@ func TestDimCap(t *testing.T) {
 	}
 }
 
+func unsetEnv(t *testing.T, keys ...string) {
+	t.Helper()
+	for _, key := range keys {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func isolateLoadEnv(t *testing.T) {
+	t.Helper()
+	unsetEnv(t,
+		"CAIRN_CHAT_PROVIDER", "CAIRN_CHAT_MODEL", "CAIRN_CHAT_BASE_URL", "CAIRN_CHAT_API_KEY",
+		"CAIRN_EMBED_PROVIDER", "CAIRN_EMBED_MODEL", "CAIRN_EMBED_BASE_URL", "CAIRN_EMBED_API_KEY", "CAIRN_EMBED_DIM",
+		"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENCODE_API_KEY",
+	)
+}
+
 func TestEnvOverride(t *testing.T) {
+	isolateLoadEnv(t)
 	t.Setenv("CAIRN_EMBED_PROVIDER", "ollama")
 	t.Setenv("CAIRN_EMBED_MODEL", "nomic-embed-text")
 	t.Setenv("CAIRN_EMBED_DIM", "768")
@@ -49,6 +69,7 @@ func TestEnvOverride(t *testing.T) {
 }
 
 func TestInvalidEmbedDimEnv(t *testing.T) {
+	isolateLoadEnv(t)
 	t.Setenv("CAIRN_EMBED_DIM", "not-a-number")
 	if _, err := Load(""); err == nil {
 		t.Fatal("expected invalid CAIRN_EMBED_DIM to fail validation")
@@ -56,6 +77,7 @@ func TestInvalidEmbedDimEnv(t *testing.T) {
 }
 
 func TestProviderKeyFallback(t *testing.T) {
+	isolateLoadEnv(t)
 	t.Setenv("OPENCODE_API_KEY", "oc-test")
 	t.Setenv("CAIRN_CHAT_PROVIDER", "opencode")
 	cfg, err := Load("")
@@ -64,6 +86,20 @@ func TestProviderKeyFallback(t *testing.T) {
 	}
 	if cfg.Chat.APIKey != "oc-test" {
 		t.Fatalf("chat key fallback failed")
+	}
+}
+
+func TestProviderKeyPrefersCairnEnv(t *testing.T) {
+	isolateLoadEnv(t)
+	t.Setenv("OPENCODE_API_KEY", "oc-test")
+	t.Setenv("CAIRN_CHAT_API_KEY", "cairn-test")
+	t.Setenv("CAIRN_CHAT_PROVIDER", "opencode")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Chat.APIKey != "cairn-test" {
+		t.Fatalf("CAIRN_CHAT_API_KEY should win over provider fallback")
 	}
 }
 

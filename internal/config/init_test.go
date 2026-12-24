@@ -8,7 +8,7 @@ import (
 )
 
 func TestInitNonInteractiveProviders(t *testing.T) {
-	t.Parallel()
+	isolateLoadEnv(t)
 	for _, p := range []string{"fake", "ollama", "openai", "anthropic", "opencode"} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "cairn.yaml")
