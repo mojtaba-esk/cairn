@@ -15,5 +15,3 @@
 - You cannot run Postgres.
 
 Cairn does not collect live logs or metrics by itself. `cairn capture` writes a bounded snapshot that you then ingest.
-
-A side-by-side competitor matrix is kept out of this repository on purpose.

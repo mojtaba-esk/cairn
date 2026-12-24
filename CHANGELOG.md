@@ -15,7 +15,7 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 - Ingest secret scan (`redact` / `skip` / `fail`), audit log, key-rotation hash replacement, expanded fuzz targets, and supply-chain CI checks.
 - Install notes, Action docs, an in-repo starter, a Starlight docs build, and a demo transcript script. Public install paths that need a published release remain unverified. No `v0.2.0` tag was created.
 - `cairn console` interactive prompt and `cairn web` / `cairn serve --ui` browser UI. One-shot `cairn ingest` and `cairn ask` stay the default.
-- Console walkthrough in `docs/console.md`, including a `celestia-app` ingest and sample session.
+- Console and web walkthrough in `docs/console.md`, using the in-repo `examples/runbooks` corpus.
 - `/ui` is a chat-style operator page: Enter asks, markdown answers, citation cards, dark mode, and live searching/writing status.
 - `/ui` Stop or Escape cancels an in-flight ask. The conversation is kept across a refresh, and streaming asks time out if the embed or chat model does not respond.
 - `/ui` and `cairn console` keep chat history for follow-up questions. New chat or `:new` starts a fresh context. `POST /v1/ask` accepts an optional `history` array.
@@ -26,7 +26,8 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 ### Changed
 
 - HTTP directory ingest is jailed to `ingest.allowed_roots`. Default listen address is `127.0.0.1:8080`. SSE write timeout default is `0`. Capture `--ingest` indexes only the snapshot file.
-- README keeps one hub overview diagram. Detailed flowcharts live on the architecture, ingest, eval, and snapshot pages. README shows web chat screenshots.
+- README keeps one hub overview diagram. Detailed flowcharts live on the architecture, ingest, eval, and snapshot pages. README shows web chat screenshots from the runbooks example.
+- Config tests ignore leftover provider API keys in the shell.
 - `cairn eval export --format ragas-jsonl` now writes current Ragas fields (`user_input`, `reference`). Use `--format ragas-legacy-jsonl` for the previous `question` / `ground_truth` shape. Legacy files still import.
 - `POST /v1/ask` with `stream: true` emits `status` events before tokens. Ask and chat-completions skip the buffering request timeout so SSE can flush.
 - SSE ask and chat streams send `: ping` comments while the model is working, so Firefox does not drop the idle connection.

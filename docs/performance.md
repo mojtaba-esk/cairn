@@ -41,6 +41,6 @@ See `docs/results/dbsize-25k.txt`.
 
 ## Where HNSW gets uncomfortable
 
-On this workstation, 25000 chunks still answered search in about 100 ms p50 at concurrency 1 with fake embeddings. Larger corpora, live embedding models, and smaller machines will move those numbers. Re-run `scripts/scale.sh` rather than extrapolating.
+On the machine listed above, 25000 chunks still answered search in about 100 ms p50 at concurrency 1 with fake embeddings. Larger corpora, live embedding models, and smaller machines will move those numbers. Re-run `scripts/scale.sh` rather than extrapolating.
 
 Incremental re-ingest skips files whose content hash is unchanged. `TestIngestGoYAMLGitignoreIdempotent` asserts that a one-file edit rewrites one document.
