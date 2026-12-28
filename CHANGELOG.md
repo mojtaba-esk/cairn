@@ -6,6 +6,7 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 
 ### Added
 
+- README badges for CI, nightly, eval, coverage, Go version, and license. CI publishes the eval and coverage badge JSON on `main`.
 - Eval diagnostics `file_hit_at_k`, `answer_fact`, `supporting_citation`, and `product_pass`. Optional `expect.supporting_sources` and `expect.answer_facts` do not change the default gate.
 - Chunks are indexed with identifiers from their own body, including split dotted names. The first chunk of a heading also carries section aliases.
 - Search prefers the chunk inside a heading whose body matches the asked identifiers, so a parameter table can pack the asked row.

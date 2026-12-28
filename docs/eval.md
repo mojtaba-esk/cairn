@@ -14,6 +14,8 @@ cairn eval synthesize --corpus examples/runbooks
 cairn eval review -f eval/candidates.yaml --reviewer your-name
 cairn eval history --dir eval/runs
 cairn eval badge eval/runs/latest.json
+make cover
+make badges
 cairn eval flake -f eval/set.yaml -n 3 --mode replay
 cairn eval calibrate -f eval/calibration.yaml
 ```
@@ -23,6 +25,8 @@ cairn eval calibrate -f eval/calibration.yaml
 Unreviewed cases are skipped by `eval run` and never enter the gate artifact. `eval export` writes only reviewed cases. Default Ragas export uses current `user_input` / `reference` fields. `--format ragas-legacy-jsonl` keeps the older `question` / `ground_truth` shape.
 
 `make eval` recreates the `cairn_ci` database first so leftover sources cannot change the gate. A manual `cairn eval run` still searches every source currently indexed.
+
+The README eval and coverage badges read `eval/badge.json` and `eval/coverage.json`. `cairn eval badge` writes the eval payload from a run artifact. `scripts/coverage-badge.sh` writes the coverage payload from `coverage.out`. `make badges` writes both files. On `main`, the PR workflow publishes those JSON files after the gate passes. Coverage merges the unit profile for `./cmd/cairn` and `./internal/...` with the integration profile.
 
 ## Gate flow
 

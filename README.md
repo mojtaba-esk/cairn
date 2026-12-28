@@ -1,5 +1,12 @@
 # Cairn
 
+[![CI](https://github.com/mojtaba-esk/cairn/actions/workflows/pr.yml/badge.svg?branch=main)](https://github.com/mojtaba-esk/cairn/actions/workflows/pr.yml)
+[![Nightly](https://github.com/mojtaba-esk/cairn/actions/workflows/nightly.yml/badge.svg)](https://github.com/mojtaba-esk/cairn/actions/workflows/nightly.yml)
+[![Eval](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmojtaba-esk%2Fcairn%2Fmain%2Feval%2Fbadge.json)](docs/eval.md)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmojtaba-esk%2Fcairn%2Fmain%2Feval%2Fcoverage.json)](docs/eval.md)
+[![Go](https://img.shields.io/github/go-mod/go-version/mojtaba-esk/cairn)](go.mod)
+[![License](https://img.shields.io/github/license/mojtaba-esk/cairn)](LICENSE)
+
 **RAG you can trust. Citations in, regressions out.**
 
 Cairn is a single-binary RAG server with a built-in eval gate. Ingest runbooks and internal docs, ask a question, and get an answer with source citations. `cairn eval` measures retrieval and citation quality and fails CI when they regress.

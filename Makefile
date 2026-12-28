@@ -9,7 +9,7 @@ EVAL_DATABASE_URL ?= postgres://cairn:cairn@localhost:5433/cairn_ci?sslmode=disa
 export PATH := $(HOME)/.local/go1.27.5/bin:$(HOME)/go/bin:$(PATH)
 export GOTOOLCHAIN := local
 
-.PHONY: build test test-integration test-e2e eval eval-live lint fmt vuln bench docs docker ci demo tidy pg-up ci-reset fmt-check helm-template repro
+.PHONY: build test cover cover-merge test-integration test-e2e eval eval-live lint fmt vuln bench docs docker ci demo tidy pg-up ci-reset fmt-check helm-template repro badges
 
 build:
 	mkdir -p bin
@@ -18,8 +18,19 @@ build:
 test:
 	$(GO) test -short -race -count=1 ./cmd/cairn ./internal/...
 
+cover:
+	$(GO) test -short -race -count=1 -coverprofile=coverage-unit.out -covermode=atomic ./cmd/cairn ./internal/...
+
+cover-merge:
+	$(GO) run scripts/merge-cover.go coverage.out coverage-unit.out coverage-int.out
+
+badges: build
+	mkdir -p eval
+	$(BIN) eval badge eval/runs/latest.json -o eval/badge.json
+	sh scripts/coverage-badge.sh coverage.out eval/coverage.json
+
 test-integration:
-	$(GO) test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp ./internal/console
+	$(GO) test -race -count=1 -tags=integration -coverprofile=coverage-int.out -covermode=atomic ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp ./internal/console
 
 test-e2e:
 	$(GO) test -race -count=1 -tags=e2e ./e2e/...
@@ -84,7 +95,7 @@ docker:
 helm-template:
 	helm template cairn deploy/helm/cairn >/dev/null
 
-ci: fmt-check lint test test-integration test-e2e eval vuln
+ci: fmt-check lint cover test-integration cover-merge test-e2e eval vuln
 
 demo: build ci-reset
 	CAIRN_DATABASE_URL=$(EVAL_DATABASE_URL) $(BIN) --config $(CI_CONFIG) migrate up

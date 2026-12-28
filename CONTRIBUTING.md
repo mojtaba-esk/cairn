@@ -12,7 +12,7 @@
 
 1. Install Go 1.27 or newer.
 2. Install Docker for integration and E2E tests.
-3. `make test` runs unit tests. `make ci` runs fmt, lint, tests, eval, and govulncheck. GitHub PR CI also scans secrets and the container image. Public docs are Markdown in `docs/`.
+3. `make test` runs unit tests. `make ci` runs fmt, lint, unit coverage, integration, e2e, eval, and govulncheck. GitHub PR CI also scans secrets and the container image. Public docs are Markdown in `docs/`.
 
 ## Workflow
 

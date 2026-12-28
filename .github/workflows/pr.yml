@@ -3,11 +3,16 @@ on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore:
+      - eval/badge.json
+      - eval/coverage.json
 permissions:
   contents: read
 jobs:
   ci:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -19,9 +24,11 @@ jobs:
       - name: Format
         run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './local/*'))"
       - name: Unit
-        run: go test -short -race -count=1 ./cmd/cairn ./internal/...
+        run: go test -short -race -count=1 -coverprofile=coverage-unit.out -covermode=atomic ./cmd/cairn ./internal/...
       - name: Integration
-        run: go test -race -count=1 -tags=integration ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp ./internal/console
+        run: go test -race -count=1 -tags=integration -coverprofile=coverage-int.out -covermode=atomic ./internal/store ./internal/app ./internal/eval ./internal/api ./internal/ingest ./internal/retrieve ./internal/capture ./internal/doctor ./internal/cairnmcp ./internal/console
+      - name: Coverage
+        run: go run scripts/merge-cover.go coverage.out coverage-unit.out coverage-int.out
       - name: E2E
         run: go test -race -count=1 -tags=e2e ./e2e/...
       - name: Eval
@@ -49,6 +56,18 @@ jobs:
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --redact --no-banner --no-git --config .gitleaks.toml
       - name: Reproducible build
         run: sh scripts/repro-build.sh
+      - name: Publish badges
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          go run ./cmd/cairn eval badge eval/runs/latest.json -o eval/badge.json
+          sh scripts/coverage-badge.sh coverage.out eval/coverage.json
+          git add eval/badge.json eval/coverage.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: refresh README badges'
+          git push
   image:
     runs-on: ubuntu-latest
     steps:

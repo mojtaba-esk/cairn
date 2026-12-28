@@ -23,6 +23,6 @@
 
 ## Supply chain
 
-GitHub PR CI runs `govulncheck`, a gitleaks secret scan, a Trivy image scan, a docs build, and `scripts/repro-build.sh`. Local `make ci` runs fmt, lint, tests, eval, and `govulncheck`. Release builds publish an SBOM and sign `checksums.txt` with cosign. GitHub Actions are pinned by commit SHA.
+GitHub PR CI runs `govulncheck`, a gitleaks secret scan, a Trivy image scan, a docs build, and `scripts/repro-build.sh`. Local `make ci` runs fmt, lint, unit coverage, integration, e2e, eval, and `govulncheck`. Release builds publish an SBOM and sign `checksums.txt` with cosign. GitHub Actions are pinned by commit SHA.
 
 Container images are distroless and non-root. The Compose service uses a read-only root filesystem.
