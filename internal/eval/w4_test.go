@@ -182,7 +182,7 @@ func TestDetectFlakesAndBadge(t *testing.T) {
 		t.Fatalf("%+v", flakes)
 	}
 	badge := BadgeFromRun(Run{Metrics: map[string]float64{"hit_at_5": 1}}, ExitPass)
-	if badge.SchemaVersion != 1 || badge.Color != "green" {
+	if badge.SchemaVersion != 1 || badge.Color != "green" || badge.Label != "demo eval gate" {
 		t.Fatalf("%+v", badge)
 	}
 }

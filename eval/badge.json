@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "label": "cairn eval",
+  "label": "demo eval gate",
   "message": "pass hit@5 1.00",
   "color": "green"
 }

@@ -117,7 +117,7 @@ func BadgeFromRun(run Run, code int) Badge {
 	default:
 		msg = "pass " + msg
 	}
-	return Badge{SchemaVersion: 1, Label: "cairn eval", Message: msg, Color: color}
+	return Badge{SchemaVersion: 1, Label: "demo eval gate", Message: msg, Color: color}
 }
 
 // WriteBadge writes shields JSON.

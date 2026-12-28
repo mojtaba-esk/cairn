@@ -26,7 +26,7 @@ Unreviewed cases are skipped by `eval run` and never enter the gate artifact. `e
 
 `make eval` recreates the `cairn_ci` database first so leftover sources cannot change the gate. A manual `cairn eval run` still searches every source currently indexed.
 
-The README eval and coverage badges read `eval/badge.json` and `eval/coverage.json`. `cairn eval badge` writes the eval payload from a run artifact. `scripts/coverage-badge.sh` writes the coverage payload from `coverage.out`. `make badges` writes both files. On `main`, the PR workflow publishes those JSON files after the gate passes. Coverage merges the unit profile for `./cmd/cairn` and `./internal/...` with the integration profile.
+The README eval and coverage badges read `eval/badge.json` and `eval/coverage.json`. `cairn eval badge` writes the eval payload from a run artifact. The eval badge label is `demo eval gate`, because CI runs the fake-provider demo set. `scripts/coverage-badge.sh` writes the coverage payload from `coverage.out`. `make badges` writes both files. On `main`, a separate publish job writes those JSON files after the gate passes. Coverage merges the unit profile for `./cmd/cairn` and `./internal/...` with the integration profile.
 
 ## Gate flow
 
