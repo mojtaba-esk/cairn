@@ -1,6 +1,7 @@
 package retrieve
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -35,6 +36,22 @@ func TestFTSQueryDropsStopwords(t *testing.T) {
 	}
 	if FTSQuery("???") != "" {
 		t.Fatalf("punctuation query should be empty, got %q", FTSQuery("???"))
+	}
+}
+
+func TestFTSQueryRequiresNamedIdentifiers(t *testing.T) {
+	t.Parallel()
+	got := FTSQuery("What is MaxTxSize for app version 12?")
+	if got != "maxtxsize" {
+		t.Fatalf("got %q", got)
+	}
+	got = FTSQuery("v12 governance MinDeposit value")
+	if got != "v12 | mindeposit" {
+		t.Fatalf("got %q", got)
+	}
+	got = FTSQuery("How many bytes is a Celestia namespace ID?")
+	if got == "id" || !strings.Contains(got, "namespace") {
+		t.Fatalf("short all-caps token should not replace the query, got %q", got)
 	}
 }
 

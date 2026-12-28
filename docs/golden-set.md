@@ -38,7 +38,9 @@ cairn eval report eval/runs/live.json -f eval/set.yaml
 
 - Questions an on-call engineer would actually ask.
 - Expected sources at heading granularity, not whole files.
+- Optional `supporting_sources` for other reviewed passages that contain the same fact. A supporting entry may omit the heading when any citation from that file is acceptable.
 - `must_contain` facts that appear in the source.
+- Optional `answer_facts` when the accepted answer wording is broader than the strict `must_contain` needle.
 - Unanswerable questions that should abstain.
 - Tags so per-tag breakdowns can show weak areas.
 - At least 30 reviewed cases before treating percentages as stable. Smaller sets print a sample-size warning.

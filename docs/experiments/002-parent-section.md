@@ -24,4 +24,4 @@ The three baseline `must_contain` misses disappeared. Citation correctness fell 
 
 ## Verdict
 
-Not adopted as a default. `retrieve.parent_section` stays off. The flag remains available for corpora where answer completeness matters more than heading-level citation correctness. A later campaign can revisit this with a generator that cites the section containing the quoted fact.
+Not adopted as a default. `retrieve.parent_section` stays off. Expansion now stays inside the matching heading section. The flag remains available for corpora where answer completeness matters more than heading-level citation correctness.

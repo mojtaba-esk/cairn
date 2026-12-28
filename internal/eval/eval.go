@@ -68,9 +68,11 @@ func (ds Dataset) ReviewedOnly() Dataset {
 
 // Expect holds deterministic checks.
 type Expect struct {
-	Sources        []string `yaml:"sources"`
-	MustContain    []string `yaml:"must_contain"`
-	MustNotContain []string `yaml:"must_not_contain"`
+	Sources           []string `yaml:"sources"`
+	SupportingSources []string `yaml:"supporting_sources"`
+	MustContain       []string `yaml:"must_contain"`
+	MustNotContain    []string `yaml:"must_not_contain"`
+	AnswerFacts       []string `yaml:"answer_facts"`
 }
 
 // LoadDataset reads a YAML golden set.
@@ -200,8 +202,9 @@ func (r Runner) runCase(ctx context.Context, c Case, k int) (CaseResult, error) 
 			Answer:     err.Error(),
 			Metrics: map[string]float64{
 				"hit_at_k": 0, "recall_at_k": 0, "mrr": 0, "ndcg_at_k": 0,
-				"citation_validity": 0, "citation_presence": 0, "citation_correctness": 0,
-				"must_contain": 0, "must_not_contain": 0, "abstention_accuracy": 0,
+				"file_hit_at_k": 0, "citation_validity": 0, "citation_presence": 0, "citation_correctness": 0,
+				"supporting_citation": 0, "must_contain": 0, "must_not_contain": 0, "answer_fact": 0,
+				"abstention_accuracy": 0, "product_pass": 0,
 			},
 			Pass: false,
 		}, nil
@@ -224,11 +227,13 @@ func (r Runner) runCase(ctx context.Context, c Case, k int) (CaseResult, error) 
 		cr.Metrics["recall_at_k"] = recallAtK(rel, len(c.Expect.Sources), k)
 		cr.Metrics["mrr"] = mrr(rel)
 		cr.Metrics["ndcg_at_k"] = ndcg(rel, k)
+		cr.Metrics["file_hit_at_k"] = fileHitAtK(c.Expect.Sources, ask.Hits, k)
 	} else {
 		cr.Metrics["hit_at_k"] = 1
 		cr.Metrics["recall_at_k"] = 1
 		cr.Metrics["mrr"] = 1
 		cr.Metrics["ndcg_at_k"] = 1
+		cr.Metrics["file_hit_at_k"] = 1
 	}
 	cr.Metrics["citation_validity"] = 1
 	if ask.InvalidCitations {
@@ -245,6 +250,18 @@ func (r Runner) runCase(ctx context.Context, c Case, k int) (CaseResult, error) 
 	}
 	cr.Metrics["must_contain"] = stringChecks(ask.Answer, c.Expect.MustContain, true)
 	cr.Metrics["must_not_contain"] = stringChecks(ask.Answer, c.Expect.MustNotContain, false)
+	facts := c.Expect.AnswerFacts
+	if len(facts) == 0 {
+		facts = c.Expect.MustContain
+	}
+	cr.Metrics["answer_fact"] = stringChecks(ask.Answer, facts, true)
+	support := append([]string{}, c.Expect.Sources...)
+	support = append(support, c.Expect.SupportingSources...)
+	if c.Answerable {
+		cr.Metrics["supporting_citation"] = citationSupport(ask.Citations, support)
+	} else {
+		cr.Metrics["supporting_citation"] = 1
+	}
 	cr.Metrics["abstention_accuracy"] = 0
 	if c.Answerable && !ask.Abstained {
 		cr.Metrics["abstention_accuracy"] = 1
@@ -270,6 +287,13 @@ func (r Runner) runCase(ctx context.Context, c Case, k int) (CaseResult, error) 
 	if !c.Answerable && cr.Metrics["abstention_accuracy"] == 0 {
 		cr.Pass = false
 	}
+	cr.Metrics["product_pass"] = 0
+	if !c.Answerable && ask.Abstained {
+		cr.Metrics["product_pass"] = 1
+	}
+	if c.Answerable && !ask.Abstained && cr.Metrics["answer_fact"] == 1 && cr.Metrics["supporting_citation"] == 1 && cr.Metrics["must_not_contain"] == 1 {
+		cr.Metrics["product_pass"] = 1
+	}
 	return cr, nil
 }
 
@@ -283,15 +307,59 @@ func relevantRanks(expect []string, hits []store.Chunk) []int {
 	return ranks
 }
 
+func fileHitAtK(expect []string, hits []store.Chunk, k int) float64 {
+	if k <= 0 || k > len(hits) {
+		k = len(hits)
+	}
+	for i := 0; i < k; i++ {
+		if matchPath(expect, hits[i].Path) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func matchPath(expect []string, hitPath string) bool {
+	hitPath = filepath.ToSlash(hitPath)
+	for _, e := range expect {
+		path, _, _ := strings.Cut(e, "#")
+		if pathMatch(filepath.ToSlash(path), hitPath) {
+			return true
+		}
+	}
+	return false
+}
+
 func matchSource(expect []string, h store.Chunk) bool {
+	hitPath := filepath.ToSlash(h.Path)
 	for _, e := range expect {
 		path, anchor, _ := strings.Cut(e, "#")
-		if path != h.Path && !strings.HasSuffix(h.Path, path) && !strings.HasSuffix(path, h.Path) {
+		if !pathMatch(filepath.ToSlash(path), hitPath) {
 			continue
 		}
 		if anchor == "" || anchor == h.HeadingAnchor || chunk.Slug(anchor) == h.HeadingAnchor {
 			return true
 		}
+	}
+	return false
+}
+
+// pathMatch accepts an exact path, or a directory-boundary suffix when the
+// longer path contains a slash. A golden README.md therefore matches only
+// README.md, while runbooks/payments-db.md still matches a hit stored as
+// payments-db.md.
+func pathMatch(expect, hit string) bool {
+	if expect == "" || hit == "" {
+		return expect == hit
+	}
+	if expect == hit {
+		return true
+	}
+	if strings.Contains(expect, "/") && strings.HasSuffix(hit, "/"+expect) {
+		return true
+	}
+	if strings.HasSuffix(expect, "/"+hit) {
+		return true
 	}
 	return false
 }
@@ -364,15 +432,36 @@ func citationCorrect(cites []generate.Citation, expect []string) float64 {
 	}
 	ok := 0
 	for _, c := range cites {
-		h := store.Chunk{Path: c.Path, HeadingAnchor: ""}
-		if len(c.Heading) > 0 {
-			h.HeadingAnchor = chunk.Slug(c.Heading[len(c.Heading)-1])
-		}
-		if matchSource(expect, h) {
+		if citationMatches(c, expect) {
 			ok++
 		}
 	}
 	return float64(ok) / float64(len(cites))
+}
+
+// citationSupport is 1 when any citation matches a reviewed heading, or a
+// reviewed file listed without an anchor.
+func citationSupport(cites []generate.Citation, expect []string) float64 {
+	if len(expect) == 0 {
+		if len(cites) > 0 {
+			return 1
+		}
+		return 0
+	}
+	for _, c := range cites {
+		if citationMatches(c, expect) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func citationMatches(c generate.Citation, expect []string) bool {
+	h := store.Chunk{Path: c.Path, HeadingAnchor: ""}
+	if len(c.Heading) > 0 {
+		h.HeadingAnchor = chunk.Slug(c.Heading[len(c.Heading)-1])
+	}
+	return matchSource(expect, h)
 }
 
 func stringChecks(answer string, needles []string, mustContain bool) float64 {

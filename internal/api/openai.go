@@ -111,11 +111,16 @@ func (s *Server) chatCompletionsStream(w http.ResponseWriter, r *http.Request, m
 		})
 	}
 	parsed := generate.ParseCitations(collected.String(), hits)
+	cites := parsed.Citations
+	if generate.ModelUnknown(parsed.Answer) {
+		abstained = true
+		cites = []generate.Citation{}
+	}
 	writeSSE(map[string]any{
 		"id": id, "object": "chat.completion.chunk", "created": created, "model": model,
 		"choices":         []map[string]any{{"index": 0, "delta": map[string]string{}, "finish_reason": "stop"}},
-		"cairn_citations": parsed.Citations,
-		"cairn_abstained": false,
+		"cairn_citations": cites,
+		"cairn_abstained": abstained,
 	})
 	stream.data("[DONE]")
 }

@@ -13,6 +13,9 @@ func TestGlobMatch(t *testing.T) {
 	if allowed("secret.md", []string{"**/*.md"}, []string{"secret.md"}) {
 		t.Fatal("exclude failed")
 	}
+	if allowed(".agents/skills/recovery/SKILL.md", []string{"**/*.md"}, nil) {
+		t.Fatal("agent skill files should stay out of the docs index")
+	}
 }
 
 func TestPathTraversalRel(t *testing.T) {

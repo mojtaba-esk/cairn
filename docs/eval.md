@@ -43,7 +43,9 @@ flowchart TB
 
 ## Deterministic metrics
 
-The default gate uses hit@k, recall@k, MRR, nDCG@k, citation validity/presence/correctness, must-contain checks, and abstention accuracy. No LLM is required.
+The default gate uses hit@k, recall@k, MRR, nDCG@k, citation validity/presence/correctness, must-contain checks, and abstention accuracy. No LLM is required. Source matching uses the expected path and heading anchor. Paths match exactly, or when one path is a directory-boundary suffix of the other and the longer path contains a slash. A golden `README.md` therefore does not match `fibre/cmd/README.md`.
+
+Eval also records diagnostic metrics that do not change the default gate: `file_hit_at_k`, `answer_fact`, `supporting_citation`, and `product_pass`. `expect.supporting_sources` lists extra reviewed sources that can support an answer. An entry without a heading matches any citation from that file. `expect.answer_facts` are the accepted answer strings; if they are omitted, `must_contain` is used. `product_pass` is 1 when an answerable case is answered with the required facts and at least one supporting citation, or when an unanswerable case abstains. Keep heading `hit_at_k` as the retrieval metric.
 
 `eval run` and `eval report` print bootstrap 95% intervals, a warning when the reviewed sample is below 30, per-tag breakdowns, and a likely failure category for each failed case.
 

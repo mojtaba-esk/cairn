@@ -146,6 +146,10 @@ func (s *Session) ask(ctx context.Context, question string) error {
 		return err
 	}
 	parsed := generate.ParseCitations(text.String(), hits)
+	if generate.ModelUnknown(parsed.Answer) {
+		s.remember(question, generate.AbstainMessage)
+		return s.printHits(hits)
+	}
 	for _, c := range parsed.Citations {
 		if _, err := fmt.Fprintf(s.Out, "  [%d] %s lines %d-%d\n", c.N, c.Path, c.Lines[0], c.Lines[1]); err != nil {
 			return err

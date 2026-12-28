@@ -437,7 +437,12 @@ func (s *Server) askStream(w http.ResponseWriter, r *http.Request, question stri
 			if !ok {
 				parsed := generate.ParseCitations(text, hits)
 				res := app.AskResult{Answer: parsed.Answer, Citations: parsed.Citations, InvalidCitations: parsed.InvalidCitations, Usage: usage, Hits: hits}
-				if parsed.InvalidCitations && s.Metrics != nil {
+				if generate.ModelUnknown(parsed.Answer) {
+					res = app.AskResult{Answer: generate.AbstainMessage, Abstained: true, Citations: []generate.Citation{}, Usage: usage, Hits: hits}
+					if s.Metrics != nil {
+						s.Metrics.Abstain.Inc()
+					}
+				} else if parsed.InvalidCitations && s.Metrics != nil {
 					s.Metrics.InvalidCitation.Inc()
 				}
 				b, _ := json.Marshal(askPayload(r, res, debug))

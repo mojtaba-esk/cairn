@@ -46,9 +46,12 @@ func TestGateFailsOnDegradedRetrievers(t *testing.T) {
 		clone.Cfg.Retrieve.Shuffle = true
 		assertGateFails(t, ctx, &clone, ds, gate, base)
 	})
-	t.Run("topk1", func(t *testing.T) {
+	t.Run("starved-candidates", func(t *testing.T) {
 		clone := *a
 		clone.Cfg.Retrieve.TopK = 1
+		clone.Cfg.Retrieve.CandidateK = 1
+		clone.Cfg.Retrieve.HeadingRank = false
+		clone.Cfg.Retrieve.Expand = false
 		ds1 := ds
 		ds1.Defaults.TopK = 1
 		assertGateFails(t, ctx, &clone, ds1, gate, base)

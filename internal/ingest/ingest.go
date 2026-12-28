@@ -130,7 +130,7 @@ func (p Pipeline) ingestDir(ctx context.Context, src store.Source, root string) 
 		}
 		if d.IsDir() {
 			base := d.Name()
-			if base == ".git" || base == "node_modules" {
+			if skipIngestDir(base) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -278,15 +278,24 @@ func (p Pipeline) ingestFile(ctx context.Context, src store.Source, root, abs, r
 		}
 		_ = next
 	}
-	texts := make([]string, len(chunks))
+	headings := make([][]string, len(chunks))
+	anchors := make([]string, len(chunks))
+	bodies := make([]string, len(chunks))
 	for i, c := range chunks {
-		texts[i] = chunk.IndexText(relSlash, c.HeadingTrail, c.Text)
+		headings[i] = c.HeadingTrail
+		anchors[i] = c.HeadingAnchor
+		bodies[i] = c.Text
 	}
+	texts := chunk.IndexDocument(relSlash, headings, anchors, bodies)
 	var vecs [][]float32
 	if len(texts) > 0 {
 		vecs, err = embedBatches(ctx, p.Embed, texts, 16, 4)
 		if err != nil {
-			return fmt.Errorf("embed %s: %w", relSlash, err)
+			_ = p.Store.MarkDocumentFailed(ctx, src.ID, relSlash, hash, err.Error())
+			mu.Lock()
+			res.Failed++
+			mu.Unlock()
+			return nil
 		}
 	}
 	stored := make([]store.Chunk, len(chunks))
@@ -376,7 +385,21 @@ func loadIgnore(root string, enabled bool) (gitignore.Matcher, error) {
 	return gitignore.NewMatcher(patterns), nil
 }
 
+func skipIngestDir(base string) bool {
+	switch base {
+	case ".git", "node_modules", ".agents", ".claude", ".cursor":
+		return true
+	default:
+		return false
+	}
+}
+
 func allowed(rel string, include, exclude []string) bool {
+	for _, part := range strings.Split(rel, "/") {
+		if skipIngestDir(part) {
+			return false
+		}
+	}
 	for _, ex := range exclude {
 		if globMatch(ex, rel) {
 			return false

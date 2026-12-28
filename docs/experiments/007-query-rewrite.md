@@ -13,4 +13,4 @@ The CI gate uses fake chat. A rewrite step would either no-op or invent tokens t
 
 ## Verdict
 
-Rejected for default-on. No code landed. Revisit only with a live-model campaign that reports latency and token cost.
+Rejected for default-on. `retrieve.rewrite` is implemented and stays off for the fake CI gate. A live-model campaign can turn it on and must report latency and token cost.

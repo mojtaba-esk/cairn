@@ -102,27 +102,49 @@ func (a *App) Search(ctx context.Context, question string) ([]store.Chunk, error
 	if other, err := a.Store.CountFingerprints(ctx, a.Embed.Fingerprint()); err == nil && other > 0 {
 		return nil, fmt.Errorf("embedding fingerprint mismatch: indexed chunks use a different model; run cairn reindex")
 	}
-	vecs, err := a.Embed.Embed(ctx, []string{question})
+	queryText := question
+	if a.Cfg.Retrieve.Rewrite {
+		queryText = generate.RewriteQuery(ctx, a.Chat, question)
+	}
+	topK := a.Cfg.Retrieve.TopK
+	if topK <= 0 {
+		topK = 5
+	}
+	candK := a.Cfg.Retrieve.CandidateK
+	if candK < topK {
+		candK = topK
+	}
+	hits, err := a.retrieveQuery(ctx, queryText, candK)
 	if err != nil {
 		return nil, err
 	}
-	q := retrieve.Query{
-		Text:        question,
-		Embedding:   vecs[0],
-		Fingerprint: a.Embed.Fingerprint(),
-		TopK:        a.Cfg.Retrieve.TopK,
-		RRFK:        a.Cfg.Retrieve.RRFK,
-		FTSLanguage: a.Cfg.Retrieve.FTSLanguage,
-		DisableFTS:  a.Cfg.Retrieve.DisableFTS,
-		DisableVec:  a.Cfg.Retrieve.DisableVector,
-		EFSearch:    a.Cfg.Retrieve.EFSearch,
-		Diversity:   a.Cfg.Retrieve.DiversityCap,
-		TokenBudget: a.Cfg.Retrieve.TokenBudget,
-		Shuffle:     a.Cfg.Retrieve.Shuffle,
+	if a.Cfg.Retrieve.Expand {
+		expanded := retrieve.ExpandQuery(queryText+" "+question, hits)
+		if expanded != "" && expanded != queryText && expanded != queryText+" "+question {
+			more, err := a.retrieveQuery(ctx, expanded, candK)
+			if err != nil {
+				return nil, err
+			}
+			hits = retrieve.RRFWithK(a.Cfg.Retrieve.RRFK, hits, more)
+			hits = retrieve.Diversify(hits, a.Cfg.Retrieve.DiversityCap)
+			if candK > 0 && len(hits) > candK {
+				hits = hits[:candK]
+			}
+		}
 	}
-	hits, err := a.Retrieve.Retrieve(ctx, q)
-	if err != nil {
-		return nil, err
+	rankQuery := queryText + " " + question
+	if a.Cfg.Retrieve.HeadingRank {
+		hits, err = retrieve.AddSiblingCandidates(ctx, a.Store, hits)
+		if err != nil {
+			return nil, err
+		}
+		hits = retrieve.RankHeadings(rankQuery, hits)
+	}
+	hits = retrieve.PreferFactChunks(rankQuery, hits)
+	hits = retrieve.PromoteIdentifierDocuments(rankQuery, hits)
+	hits = retrieve.SelectDocuments(hits, topK, 2)
+	if a.Cfg.Retrieve.TokenBudget > 0 {
+		hits = retrieve.Pack(hits, a.Cfg.Retrieve.TokenBudget, nil)
 	}
 	if a.Cfg.Retrieve.ParentSection {
 		hits, err = retrieve.ExpandParents(ctx, a.Store, hits)
@@ -139,7 +161,32 @@ func (a *App) Search(ctx context.Context, question string) ([]store.Chunk, error
 			return nil, err
 		}
 	}
+	if a.Cfg.Retrieve.Shuffle {
+		hits = retrieve.ShuffleHits(hits)
+	}
 	return hits, nil
+}
+
+func (a *App) retrieveQuery(ctx context.Context, queryText string, candK int) ([]store.Chunk, error) {
+	vecs, err := a.Embed.Embed(ctx, []string{queryText})
+	if err != nil {
+		return nil, err
+	}
+	q := retrieve.Query{
+		Text:         queryText,
+		Embedding:    vecs[0],
+		Fingerprint:  a.Embed.Fingerprint(),
+		TopK:         candK,
+		RRFK:         a.Cfg.Retrieve.RRFK,
+		FTSLanguage:  a.Cfg.Retrieve.FTSLanguage,
+		DisableFTS:   a.Cfg.Retrieve.DisableFTS,
+		DisableVec:   a.Cfg.Retrieve.DisableVector,
+		EFSearch:     a.Cfg.Retrieve.EFSearch,
+		Diversity:    a.Cfg.Retrieve.DiversityCap,
+		VectorWeight: a.Cfg.Retrieve.VectorWeight,
+		FTSWeight:    a.Cfg.Retrieve.FTSWeight,
+	}
+	return a.Retrieve.Retrieve(ctx, q)
 }
 
 // AskResult is the ask response.
@@ -190,6 +237,15 @@ func (a *App) AskHistoryChat(ctx context.Context, question string, history []gen
 		return AskResult{}, err
 	}
 	parsed := generate.ParseCitations(text, hits)
+	if generate.ModelUnknown(parsed.Answer) {
+		return AskResult{
+			Answer:    generate.AbstainMessage,
+			Abstained: true,
+			Citations: []generate.Citation{},
+			Usage:     usage,
+			Hits:      hits,
+		}, nil
+	}
 	return AskResult{
 		Answer:           parsed.Answer,
 		Citations:        parsed.Citations,

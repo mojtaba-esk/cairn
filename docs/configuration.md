@@ -13,15 +13,21 @@ Other `CAIRN_*` overrides include `CAIRN_DATABASE_URL`, `CAIRN_EMBED_PROVIDER`, 
 | `embed.dim` | `384` | Must be 1..2000 |
 | `chat.provider` | `fake` | `fake`, `openai`, `ollama`, `anthropic`, `opencode` |
 | `retrieve.top_k` | `5` | |
-| `retrieve.diversity_cap` | `6` | Max chunks kept per document after fusion |
+| `retrieve.diversity_cap` | `6` | Max chunks kept per document in the candidate pool. The final `top_k` list keeps at most two headings per document, prefers one heading from each document first, and reserves one slot for the second heading of the top document when `top_k` is at least 4 |
 | `retrieve.rrf_k` | `60` | |
 | `retrieve.fts_language` | `simple` | |
-| `retrieve.min_score` | `0.01` | Fused RRF score floor |
+| `retrieve.min_score` | `0.01` | Fused RRF score floor. Hybrid rank-1 on one list is about `1/61 ≈ 0.0164`, so this default does not drop that hit. Raising it above ~0.016 abstains on otherwise usable retrievals. |
 | `retrieve.min_coverage` | `0.25` | Query-token coverage floor |
 | `retrieve.token_budget` | `1800` | Ask context budget |
 | `retrieve.ef_search` | `40` | pgvector HNSW `ef_search` |
 | `retrieve.rerank` | `false` | Lexical rerank; experiments did not adopt it as a default |
-| `retrieve.parent_section` | `false` | Opt-in parent-section expansion |
+| `retrieve.parent_section` | `false` | Opt-in expansion of the matching heading section |
+| `retrieve.candidate_k` | `20` | Candidates kept before heading rank and the final `top_k` cut |
+| `retrieve.heading_rank` | `true` | After fusion, add sibling chunks from retrieved documents and promote combined heading and body overlap inside each document. Query-token IDF is counted per document. Asked identifiers such as `MinDeposit` outrank ordinary word overlap, search prefers the chunk inside each heading that matches those identifiers, then documents containing the asked identifier are packed first. Short identifiers match whole tokens, so `PR` does not match `process` |
+| `retrieve.expand` | `true` | Second retrieval pass that adds distinctive heading and identifier terms from the first hits |
+| `retrieve.rewrite` | `false` | Live chat rewrite of the search query. Leave off for the fake CI gate |
+| `retrieve.vector_weight` | `1` | RRF weight for the vector list |
+| `retrieve.fts_weight` | `0.75` | RRF weight for the FTS list |
 | `chunk.max_tokens` | `256` | Approximate tokens |
 | `chunk.overlap` | `32` | Must be `>= 0` and `< max_tokens` |
 | `ingest.respect_gitignore` | `true` | Skip paths matched by `.gitignore` files under the ingest root |

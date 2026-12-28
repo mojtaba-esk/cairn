@@ -13,7 +13,7 @@ import (
 func TestLoadDatasetAndRunRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "set.yaml")
-	if err := os.WriteFile(path, []byte("version: 1\nname: t\ncases:\n  - id: a\n    question: q\n    answerable: true\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("version: 1\nname: t\ncases:\n  - id: a\n    question: q\n    answerable: true\n    expect:\n      sources: [a.md#h]\n      supporting_sources: [b.md]\n      answer_facts: [\"42\"]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ds, err := LoadDataset(path)
@@ -22,6 +22,12 @@ func TestLoadDatasetAndRunRoundTrip(t *testing.T) {
 	}
 	if ds.Name != "t" || len(ds.Cases) != 1 {
 		t.Fatalf("%+v", ds)
+	}
+	if got := ds.Cases[0].Expect.SupportingSources; len(got) != 1 || got[0] != "b.md" {
+		t.Fatalf("supporting sources: %+v", ds.Cases[0].Expect)
+	}
+	if got := ds.Cases[0].Expect.AnswerFacts; len(got) != 1 || got[0] != "42" {
+		t.Fatalf("answer facts: %+v", ds.Cases[0].Expect)
 	}
 	run := Run{Version: 1, Dataset: "t", Metrics: map[string]float64{"mrr": 1}, Cases: []CaseResult{{ID: "a", Pass: true}}}
 	out := filepath.Join(dir, "runs", "run.json")
@@ -79,6 +85,30 @@ func TestDiffAndHelpers(t *testing.T) {
 	h := store.Chunk{ID: uuid.New(), Path: "payments-db.md", HeadingAnchor: "failover"}
 	if !matchSource([]string{"runbooks/payments-db.md#failover"}, h) {
 		t.Fatal("match")
+	}
+	if matchSource([]string{"README.md#prerequisites"}, store.Chunk{Path: "fibre/cmd/README.md", HeadingAnchor: "prerequisites"}) {
+		t.Fatal("basename collision")
+	}
+	if !matchSource([]string{"README.md#prerequisites"}, store.Chunk{Path: "README.md", HeadingAnchor: "prerequisites"}) {
+		t.Fatal("exact readme")
+	}
+	if !matchSource([]string{"specs/src/namespace.md#id"}, store.Chunk{Path: "celestia-app/specs/src/namespace.md", HeadingAnchor: "id"}) {
+		t.Fatal("directory suffix")
+	}
+	if matchSource([]string{"namespace.md#id"}, store.Chunk{Path: "specs/src/namespace.md", HeadingAnchor: "id"}) {
+		t.Fatal("bare filename must not match a nested path")
+	}
+	if fileHitAtK([]string{"README.md#prerequisites"}, []store.Chunk{{Path: "README.md", HeadingAnchor: "usage"}}, 5) != 1 {
+		t.Fatal("file hit")
+	}
+	if fileHitAtK([]string{"README.md#prerequisites"}, []store.Chunk{{Path: "fibre/cmd/README.md", HeadingAnchor: "prerequisites"}}, 5) != 0 {
+		t.Fatal("file collision")
+	}
+	if citationSupport([]generate.Citation{{Path: "docs/maintainers/app-hash-mismatch.md", Heading: []string{"Package The Evidence"}}}, []string{"docs/maintainers/app-hash-mismatch.md"}) != 1 {
+		t.Fatal("file-level supporting citation")
+	}
+	if citationSupport([]generate.Citation{{Path: "docs/release-notes/release-notes.md", Heading: []string{"Supported operating systems"}}}, []string{"README.md#prerequisites"}) != 0 {
+		t.Fatal("unsupported citation")
 	}
 	if recallAtK(nil, 0, 5) != 1 {
 		t.Fatal("empty expected")

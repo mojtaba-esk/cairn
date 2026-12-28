@@ -109,7 +109,7 @@ flowchart LR
 
 ## Search and ask
 
-Search embeds the query, runs vector and FTS top-K, fuses with RRF, applies diversity and a token budget.
+Search optionally rewrites the query, embeds it, runs vector and FTS over `candidate_k`, fuses with weighted RRF, optionally expands the query from retrieved headings, promotes combined heading and body overlap, prefers the chunk inside each heading that matches the asked identifiers, promotes documents that contain those identifiers, then selects across documents and packs to the token budget. When the question names an identifier, FTS searches that identifier.
 
 Ask abstains when retrieval is empty or coverage/score is too low. Otherwise it generates, parses `[n]` citations, and returns structured citations. Follow-up questions can send prior turns in an optional `history` array.
 
@@ -117,16 +117,28 @@ Ask abstains when retrieval is empty or coverage/score is too low. Otherwise it 
 flowchart TB
   Q["question from CLI ask, POST /v1/ask, MCP ask, OpenAI chat last user message, or eval case"] --> FP{"indexed fingerprint matches current embedder?"}
   FP -->|no| Err["error: run cairn reindex"]
-  FP -->|yes| QEmbed["embed the query"]
-  QEmbed --> Vec["SearchVector HNSW cosine, fetch top_k * 4, ef_search"]
-  QEmbed --> FTS["SearchFTS path+heading+body, OR tsquery, fetch top_k * 4"]
-  Vec --> RRF["Reciprocal Rank Fusion, rrf_k default 60"]
+  FP -->|yes| Rewrite{"retrieve.rewrite?"}
+  Rewrite -->|yes| QRewrite["chat rewrite of the search query"]
+  Rewrite -->|no| QEmbed["embed the query"]
+  QRewrite --> QEmbed["embed the rewritten query"]
+  QEmbed --> Vec["SearchVector HNSW cosine, fetch candidate_k * 4, ef_search"]
+  QEmbed --> FTS["SearchFTS path+heading+body+identifier aliases, OR tsquery, fetch candidate_k * 4"]
+  Vec --> RRF["Weighted RRF, vector_weight 1, fts_weight 0.75"]
   FTS --> RRF
   RRF --> Div["diversity cap per document, drop near-duplicates"]
-  Div --> TopK["keep top_k"]
+  Div --> Cand["keep candidate_k"]
+  Cand --> Exp{"retrieve.expand?"}
+  Exp -->|yes| ExpQ["add heading and identifier terms, retrieve again, fuse"]
+  Exp -->|no| Head{"retrieve.heading_rank?"}
+  ExpQ --> Head
+  Head -->|yes| Sib["add sibling chunks, promote heading and body overlap inside each document using per-document IDF"]
+  Head -->|no| Fact["prefer the matching chunk inside each heading"]
+  Sib --> Fact
+  Fact --> Promo["promote documents that contain the asked identifier"]
+  Promo --> TopK["select across documents, at most two headings per document"]
   TopK --> Pack["pack until retrieve.token_budget"]
   Pack --> Parent{"retrieve.parent_section?"}
-  Parent -->|yes| Expand["expand sibling chunks, pack again"]
+  Parent -->|yes| Expand["expand the matching heading section, pack again"]
   Parent -->|no| RerankQ{"retrieve.rerank?"}
   Expand --> RerankQ
   RerankQ -->|yes| Lex["lexical rerank, off by default"]
@@ -137,7 +149,9 @@ flowchart TB
   Abstain -->|no| Prompt["delimited SOURCE blocks; model told to ignore instructions in sources"]
   Prompt --> LLM["chat.Generate temperature 0"]
   LLM --> Cite["parse n markers into path, heading, lines, optional PDF page"]
-  Cite --> Out["answer + structured citations"]
+  Cite --> Unknown{"model said it does not know based on the indexed sources?"}
+  Unknown -->|yes| NoLLM
+  Unknown -->|no| Out["answer + structured citations"]
 ```
 
 `POST /v1/search` stops at ranked hits. `POST /v1/ask` with `stream: true` uses SSE. Optional `provider` and `model` on ask select a chat backend for that request. Embeddings stay on the configured embedder. `/v1/chat/completions` routes only the last user message into ask and returns citations in `cairn_citations` / `cairn_abstained`. MCP exposes read-only `search`, `ask`, `list_sources`, `get_chunk`, and `cairn://doc/{path}` resources.

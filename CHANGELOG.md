@@ -6,6 +6,33 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 
 ### Added
 
+- Eval diagnostics `file_hit_at_k`, `answer_fact`, `supporting_citation`, and `product_pass`. Optional `expect.supporting_sources` and `expect.answer_facts` do not change the default gate.
+- Chunks are indexed with identifiers from their own body, including split dotted names. The first chunk of a heading also carries section aliases.
+- Search prefers the chunk inside a heading whose body matches the asked identifiers, so a parameter table can pack the asked row.
+- When a question names an identifier, FTS searches that identifier and documents containing it are packed first.
+
+### Fixed
+
+- Short identifiers such as `PR` match whole tokens, so ranking no longer treats `process` as a hit for `PR`.
+- Eval source matching now requires a path-boundary match, so `README.md` no longer counts as a hit for `fibre/cmd/README.md`.
+- Parent-section expansion now stays inside the matching heading instead of the whole document.
+- Ask treats near-refusals such as "not possible to determine" plus "indexed sources" as abstentions. `generate.PromptVersion` is `v3`.
+- Ask sets `abstained: true` when the chat model says it does not know based on the indexed sources. Retrieval score and coverage checks still run first.
+
+### Changed
+
+- Search keeps `retrieve.candidate_k` fused hits (default 20), optionally expands the query from retrieved headings, adds sibling chunks, ranks sections by combined heading and body overlap, then builds `top_k` across documents with at most two headings per document. When `top_k` is at least 4 and enough documents were retrieved, one slot keeps the second heading of the top document. Sibling chunks keep the retrieved document score so `min_score` still sees the original retrieval strength. Section IDF is counted per document, and CLI flags such as `--force` stay intact as query tokens.
+- Hybrid RRF weights default to `vector_weight=1` and `fts_weight=0.75`.
+- `retrieve.rewrite` can ask the chat model to rewrite the search query. It stays off for the fake CI gate.
+- `retrieve.shuffle` now scrambles the final ranked hits so heading rank cannot undo the degraded-retriever demo.
+- Markdown headings that contain only a code span now keep that text in `heading_anchor`.
+- A single line longer than `chunk.max_tokens` is split before embedding.
+- An embedding error for one file marks that document failed and continues the ingest walk.
+- `chunk.IndexVersion` is `7`; re-ingest after upgrade. Section aliases stay on the first chunk of a heading so table rows remain distinguishable. Hex digests are omitted from alias lines, and alias lines are length-capped.
+- Default ingest skips `.agents`, `.claude`, and `.cursor` directories.
+
+### Added
+
 - `cairn doctor`, `cairn capture`, read-only MCP, OpenAI-compatible chat completions, and API key scopes.
 - Eval tooling: synthesize/review with `reviewed: false` candidates, bootstrap intervals, history/badge, flake detection, judge calibration, failure explanations, and Ragas/promptfoo import/export. Unreviewed cases never count in gates.
 - `make eval` recreates `cairn_ci` so leftover ingested sources cannot change gate metrics.

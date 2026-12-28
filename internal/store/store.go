@@ -344,7 +344,20 @@ func (s *Store) ReplaceDocument(ctx context.Context, doc Document, chunks []Chun
 	if _, err := tx.Exec(ctx, `DELETE FROM chunks WHERE document_id=$1`, docID); err != nil {
 		return err
 	}
-	for _, c := range chunks {
+	headings := make([][]string, len(chunks))
+	anchors := make([]string, len(chunks))
+	bodies := make([]string, len(chunks))
+	path := ""
+	for i, c := range chunks {
+		headings[i] = c.HeadingTrail
+		anchors[i] = c.HeadingAnchor
+		bodies[i] = c.Text
+		if path == "" {
+			path = c.Path
+		}
+	}
+	indexTexts := chunk.IndexDocument(path, headings, anchors, bodies)
+	for i, c := range chunks {
 		if c.ID == uuid.Nil {
 			c.ID = uuid.New()
 		}
@@ -360,7 +373,7 @@ func (s *Store) ReplaceDocument(ctx context.Context, doc Document, chunks []Chun
 			)
 		`, c.ID, docID, c.Ordinal, c.Text, c.HeadingTrail, c.HeadingAnchor,
 			c.StartLine, c.EndLine, c.Page, c.TokenCount, pgvector.NewVector(c.Embedding), ftsLang, c.EmbeddingFingerprint,
-			chunk.IndexText(c.Path, c.HeadingTrail, c.Text))
+			indexTexts[i])
 		if err != nil {
 			return fmt.Errorf("insert chunk: %w", err)
 		}

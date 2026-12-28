@@ -11,7 +11,7 @@ import (
 )
 
 // PromptVersion is stored on eval fingerprints.
-const PromptVersion = "v1"
+const PromptVersion = "v3"
 
 const systemPrompt = `You are Cairn, a retrieval assistant.
 Answer only from the sources delimited below.
@@ -171,6 +171,10 @@ func contentTokens(s string) []string {
 }
 
 // ShouldAbstain reports whether retrieval is too weak to answer.
+// minScore is compared with the fused hit score. Hybrid RRF with k=60 gives a
+// single-list rank-1 hit a score of about 1/61 ≈ 0.0164, so the default floor
+// of 0.01 does not drop that hit. Raising minScore above that value will
+// abstain on otherwise usable retrievals.
 func ShouldAbstain(question string, hits []store.Chunk, minScore, minCoverage float64) bool {
 	if len(hits) == 0 {
 		return true
@@ -189,3 +193,33 @@ func ShouldAbstain(question string, hits []store.Chunk, minScore, minCoverage fl
 
 // AbstainMessage is returned when retrieval is too weak to answer.
 const AbstainMessage = "I don't know based on the indexed sources."
+
+// ModelUnknown reports whether the chat model refused because the sources
+// did not contain the answer. Retrieval can still return loosely related
+// chunks for an unanswerable question, so this check runs after generation.
+func ModelUnknown(answer string) bool {
+	a := strings.ToLower(strings.TrimSpace(answer))
+	if a == "" {
+		return false
+	}
+	if a == strings.ToLower(AbstainMessage) {
+		return true
+	}
+	if !strings.Contains(a, "indexed sources") {
+		return false
+	}
+	for _, phrase := range []string{
+		"don't know",
+		"do not know",
+		"not possible to determine",
+		"not provided in the indexed sources",
+		"no information",
+		"does not contain",
+		"do not contain",
+	} {
+		if strings.Contains(a, phrase) {
+			return true
+		}
+	}
+	return false
+}

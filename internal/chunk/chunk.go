@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -19,7 +21,7 @@ import (
 )
 
 // IndexVersion is mixed into document hashes so indexing changes force re-ingest.
-const IndexVersion = "3"
+const IndexVersion = "7"
 
 // Chunk is a heading-aware slice of a document.
 type Chunk struct {
@@ -153,6 +155,10 @@ func headingText(n ast.Node, src []byte) string {
 			b.WriteString(t.Value.Str(src))
 			continue
 		}
+		if cs, ok := c.(*ast.CodeSpan); ok {
+			b.WriteString(cs.Value.Str(src))
+			continue
+		}
 		b.WriteString(headingText(c, src))
 	}
 	return strings.TrimSpace(b.String())
@@ -224,6 +230,11 @@ func splitLines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
+type packedLine struct {
+	text string
+	line int
+}
+
 func packLines(lines []string, trail []string, anchor string, startLine int, page *int, opt Options) []Chunk {
 	if len(lines) == 0 {
 		return nil
@@ -231,16 +242,17 @@ func packLines(lines []string, trail []string, anchor string, startLine int, pag
 	maxTok := opt.maxTokens()
 	overlap := opt.Overlap
 	counter := opt.counter()
+	exploded := explodeLongLines(lines, maxTok, counter)
 	var out []Chunk
 	i := 0
-	for i < len(lines) {
+	for i < len(exploded) {
 		var b strings.Builder
 		j := i
 		tokens := 0
-		for j < len(lines) {
-			line := lines[j]
+		for j < len(exploded) {
+			line := exploded[j].text
 			add := counter.Count(line + "\n")
-			inTable := isTableLine(line) || (j > i && isTableLine(lines[j-1]))
+			inTable := isTableLine(line) || (j > i && isTableLine(exploded[j-1].text))
 			if tokens > 0 && tokens+add > maxTok && !inTable {
 				break
 			}
@@ -264,13 +276,13 @@ func packLines(lines []string, trail []string, anchor string, startLine int, pag
 				Text:          text,
 				HeadingTrail:  append([]string(nil), trail...),
 				HeadingAnchor: anchor,
-				StartLine:     startLine + i,
-				EndLine:       startLine + j - 1,
+				StartLine:     startLine + exploded[i].line,
+				EndLine:       startLine + exploded[j-1].line,
 				Page:          pageCopy,
 				TokenCount:    counter.Count(text),
 			})
 		}
-		if j >= len(lines) {
+		if j >= len(exploded) {
 			break
 		}
 		next := j - overlap
@@ -280,6 +292,42 @@ func packLines(lines []string, trail []string, anchor string, startLine int, pag
 		i = next
 	}
 	return out
+}
+
+func explodeLongLines(lines []string, maxTok int, counter token.Counter) []packedLine {
+	out := make([]packedLine, 0, len(lines))
+	for i, line := range lines {
+		for _, piece := range splitLongLine(line, maxTok, counter) {
+			out = append(out, packedLine{text: piece, line: i})
+		}
+	}
+	return out
+}
+
+func splitLongLine(line string, maxTok int, counter token.Counter) []string {
+	if maxTok <= 0 {
+		maxTok = 256
+	}
+	if counter.Count(line+"\n") <= maxTok {
+		return []string{line}
+	}
+	runes := []rune(line)
+	width := maxTok * 4
+	if width < 1 {
+		width = 1
+	}
+	parts := make([]string, 0, (len(runes)/width)+1)
+	for i := 0; i < len(runes); i += width {
+		end := i + width
+		if end > len(runes) {
+			end = len(runes)
+		}
+		parts = append(parts, string(runes[i:end]))
+	}
+	if len(parts) == 0 {
+		return []string{line}
+	}
+	return parts
 }
 
 func isTableLine(line string) bool {
@@ -297,9 +345,57 @@ func lineOf(src []byte, pos int) int {
 	return 1 + bytes.Count(src[:pos], []byte{'\n'})
 }
 
-// IndexText is the searchable form of a chunk: path, heading trail, and body.
+// IndexText is the searchable form of a chunk: path, heading trail, body, and
+// identifiers extracted from that same chunk.
 func IndexText(path string, heading []string, text string) string {
-	parts := make([]string, 0, 2+len(heading))
+	return indexText(path, heading, text, SectionAliases(path, heading, []string{text}))
+}
+
+// IndexDocument builds searchable text for every chunk in a document.
+// Each chunk keeps identifiers from its own body. The first chunk of a heading
+// also carries section aliases so a query for a table parameter can still
+// retrieve that section. Copying those aliases onto every row made FTS ranks
+// identical and hid the asked row.
+func IndexDocument(path string, headings [][]string, anchors []string, texts []string) []string {
+	n := len(texts)
+	out := make([]string, n)
+	groups := map[string][]int{}
+	order := make([]string, 0)
+	for i := 0; i < n; i++ {
+		key := headingKey(headingAt(headings, i), anchorAt(anchors, i))
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], i)
+	}
+	sectionAliases := map[string]string{}
+	first := map[string]int{}
+	for _, key := range order {
+		idxs := groups[key]
+		first[key] = idxs[0]
+		var section []string
+		var heading []string
+		for _, i := range idxs {
+			section = append(section, texts[i])
+			if len(heading) == 0 {
+				heading = headingAt(headings, i)
+			}
+		}
+		sectionAliases[key] = SectionAliases(path, heading, section)
+	}
+	for i := 0; i < n; i++ {
+		key := headingKey(headingAt(headings, i), anchorAt(anchors, i))
+		aliases := SectionAliases(path, headingAt(headings, i), []string{texts[i]})
+		if first[key] == i && sectionAliases[key] != "" {
+			aliases = sectionAliases[key]
+		}
+		out[i] = indexText(path, headingAt(headings, i), texts[i], aliases)
+	}
+	return out
+}
+
+func indexText(path string, heading []string, text, aliases string) string {
+	parts := make([]string, 0, 4+len(heading))
 	if path != "" {
 		parts = append(parts, path)
 	}
@@ -307,7 +403,188 @@ func IndexText(path string, heading []string, text string) string {
 	if text != "" {
 		parts = append(parts, text)
 	}
+	if split := splitDottedIdentifiers(text); split != "" {
+		parts = append(parts, split)
+	}
+	if aliases != "" {
+		parts = append(parts, aliases)
+	}
 	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+func splitDottedIdentifiers(text string) string {
+	seen := map[string]struct{}{}
+	var parts []string
+	for _, tok := range strings.FieldsFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '.'
+	}) {
+		if !strings.Contains(tok, ".") {
+			continue
+		}
+		for _, part := range strings.Split(tok, ".") {
+			part = strings.TrimSpace(part)
+			if len(part) < 2 {
+				continue
+			}
+			key := strings.ToLower(part)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+var (
+	codeSpanRe = regexp.MustCompile("`([^`]+)`")
+	boldRe     = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	fileRe     = regexp.MustCompile(`\b[A-Za-z0-9._-]+\.(?:sh|md|toml|ya?ml|json)\b`)
+)
+
+// SectionAliases returns a short identifier line extracted from a heading
+// section: code spans, bold terms, filenames, and tokens with digits or underscores.
+func SectionAliases(path string, heading []string, texts []string) string {
+	seen := map[string]struct{}{}
+	var terms []string
+	add := func(term string) {
+		term = strings.TrimSpace(term)
+		term = strings.Trim(term, ".,;:()[]{}\"'")
+		if term == "" {
+			return
+		}
+		if len(term) > 64 || hexDigest(term) {
+			return
+		}
+		key := strings.ToLower(term)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		if len(key) < 2 {
+			return
+		}
+		seen[key] = struct{}{}
+		terms = append(terms, term)
+	}
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+		part = strings.TrimSuffix(part, filepath.Ext(part))
+		if part != "" && part != "." {
+			add(part)
+		}
+	}
+	for _, h := range heading {
+		for _, tok := range strings.Fields(h) {
+			add(tok)
+		}
+	}
+	joined := strings.Join(texts, "\n")
+	for _, m := range codeSpanRe.FindAllStringSubmatch(joined, -1) {
+		add(m[1])
+	}
+	for _, m := range boldRe.FindAllStringSubmatch(joined, -1) {
+		add(m[1])
+	}
+	for _, m := range fileRe.FindAllString(joined, -1) {
+		add(m)
+	}
+	for _, tok := range strings.FieldsFunc(joined, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' && r != '.'
+	}) {
+		if identifierTerm(tok) {
+			add(tok)
+			if strings.Contains(tok, ".") {
+				for _, part := range strings.Split(tok, ".") {
+					add(part)
+				}
+			}
+		}
+	}
+	if len(terms) == 0 {
+		return ""
+	}
+	sort.Slice(terms, func(i, j int) bool {
+		pi, pj := aliasPriority(terms[i]), aliasPriority(terms[j])
+		if pi != pj {
+			return pi > pj
+		}
+		return strings.ToLower(terms[i]) < strings.ToLower(terms[j])
+	})
+	if len(terms) > 48 {
+		terms = terms[:48]
+	}
+	line := "aliases: " + strings.Join(terms, " ")
+	if len(line) > 512 {
+		line = line[:512]
+		if i := strings.LastIndexByte(line, ' '); i > 0 {
+			line = line[:i]
+		}
+	}
+	return line
+}
+
+func hexDigest(term string) bool {
+	if len(term) < 32 {
+		return false
+	}
+	for _, r := range term {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func identifierTerm(term string) bool {
+	if strings.ContainsAny(term, "0123456789_.") {
+		return true
+	}
+	runes := []rune(term)
+	letters, upper := 0, 0
+	camel := false
+	for i, r := range runes {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+			letters++
+		}
+		if r >= 'A' && r <= 'Z' {
+			upper++
+			if i > 0 {
+				camel = true
+			}
+		}
+	}
+	return camel || (letters >= 2 && upper == letters)
+}
+
+func aliasPriority(term string) int {
+	if identifierTerm(term) {
+		return 2
+	}
+	if len(term) >= 8 {
+		return 1
+	}
+	return 0
+}
+
+func headingKey(heading []string, anchor string) string {
+	if anchor != "" {
+		return anchor
+	}
+	return strings.Join(heading, "\x00")
+}
+
+func headingAt(headings [][]string, i int) []string {
+	if i < len(headings) {
+		return headings[i]
+	}
+	return nil
+}
+
+func anchorAt(anchors []string, i int) string {
+	if i < len(anchors) {
+		return anchors[i]
+	}
+	return ""
 }
 
 // Slug returns a GitHub-style heading anchor.

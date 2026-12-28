@@ -70,6 +70,12 @@ type RetrieveConfig struct {
 	Rerank        bool    `yaml:"rerank"`
 	Shuffle       bool    `yaml:"shuffle"`
 	ParentSection bool    `yaml:"parent_section"`
+	CandidateK    int     `yaml:"candidate_k"`
+	HeadingRank   bool    `yaml:"heading_rank"`
+	Rewrite       bool    `yaml:"rewrite"`
+	Expand        bool    `yaml:"expand"`
+	VectorWeight  float64 `yaml:"vector_weight"`
+	FTSWeight     float64 `yaml:"fts_weight"`
 }
 
 // ChunkConfig holds chunker settings.
@@ -152,6 +158,11 @@ func Default() Config {
 			DiversityCap: 6,
 			TokenBudget:  1800,
 			EFSearch:     40,
+			CandidateK:   20,
+			HeadingRank:  true,
+			Expand:       true,
+			VectorWeight: 1,
+			FTSWeight:    0.75,
 		},
 		Chunk: ChunkConfig{MaxTokens: 256, Overlap: 32},
 		Ingest: IngestConfig{
@@ -160,7 +171,7 @@ func Default() Config {
 				"**/*.go", "**/*.yaml", "**/*.yml", "**/*.json", "**/*.toml",
 				"**/*.rst", "**/*.adoc", "**/*.asciidoc",
 			},
-			Exclude:          []string{"**/.git/**", "**/node_modules/**", "**/cairn.yaml", "**/.env", "**/.env.*"},
+			Exclude:          []string{"**/.git/**", "**/node_modules/**", "**/.agents/**", "**/.claude/**", "**/.cursor/**", "**/cairn.yaml", "**/.env", "**/.env.*"},
 			MaxFileBytes:     8 << 20,
 			RespectGitignore: true,
 			SecretsMode:      "redact",
@@ -281,6 +292,12 @@ func (c Config) Validate() error {
 	}
 	if c.Retrieve.RRFK <= 0 {
 		errs = append(errs, errors.New("retrieve.rrf_k must be > 0"))
+	}
+	if c.Retrieve.CandidateK < 0 {
+		errs = append(errs, errors.New("retrieve.candidate_k must be >= 0"))
+	}
+	if c.Retrieve.VectorWeight < 0 || c.Retrieve.FTSWeight < 0 {
+		errs = append(errs, errors.New("retrieve vector_weight and fts_weight must be >= 0"))
 	}
 	if c.Chunk.MaxTokens <= 0 {
 		errs = append(errs, errors.New("chunk.max_tokens must be > 0"))
