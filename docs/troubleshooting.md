@@ -8,3 +8,6 @@
 - Demo healthy eval failed: confirm the example corpus ingested and fake providers are configured. `make demo` is the isolated path.
 - Ingest skipped or failed a file: check `ingest.secrets_mode`, `.gitignore`, binary detection, and `max_file_bytes`.
 - `cairn serve` exits on start: `serve` applies migrations. A dim mismatch still fails closed.
+- Compose Cairn exits with an embedding dimension mismatch: the container is pointed at a leftover index. Current Compose uses `cairn_demo` so the demo stack can start beside a host index, and `db-init` recreates `cairn_demo` when the stored dimension is not 1024.
+- UI shows `ollama (not ready)`: confirm the host model store is mounted and `ollama-check` found `qwen3-embedding:0.6b` and `qwen3.5:9b`, then refresh. Compose Ollama is reachable from the Cairn container as `http://ollama:11434`. The UI selects a ready provider when a saved choice is unavailable.
+- Compose Ollama starts with an empty model list: set `CAIRN_OLLAMA_MODELS` to the directory that contains `manifests` and `blobs`.

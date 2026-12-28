@@ -14,6 +14,9 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 
 ### Fixed
 
+- Compose starts Cairn against a separate `cairn_demo` database, so a leftover host index with another embedding dimension no longer stops `docker compose up --build`.
+- Compose starts `cairn serve --ui`, so `http://127.0.0.1:8080/ui` is available after `docker compose up --build`.
+- Compose starts Ollama from a host model store and points Cairn at `qwen3-embedding:0.6b` and `qwen3.5:9b`. Compose Ollama stays on the Compose network so it does not take host port 11434. The web UI falls back to a ready chat provider when a saved selection is unavailable, and an unreachable default chat provider is no longer marked ready. HTTP ingest may run for up to 45 minutes so a CPU embedding pass can finish.
 - Short identifiers such as `PR` match whole tokens, so ranking no longer treats `process` as a hit for `PR`.
 - Eval source matching now requires a path-boundary match, so `README.md` no longer counts as a hit for `fibre/cmd/README.md`.
 - Parent-section expansion now stays inside the matching heading instead of the whole document.

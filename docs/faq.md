@@ -1,6 +1,6 @@
 # FAQ
 
-**Does Cairn need a GPU?** No. The default fake providers run on CPU. Real models depend on the provider you configure.
+**Does Cairn need a GPU?** No. The CLI demo uses fake providers on CPU. Compose starts Ollama on CPU with the host models `qwen3-embedding:0.6b` and `qwen3.5:9b`. A GPU is optional and only helps if your Ollama runtime can use it.
 
 **Can I use Anthropic or OpenCode for embeddings?** No. Those chat providers need a separate embedder such as Ollama or OpenAI.
 

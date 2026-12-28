@@ -31,7 +31,7 @@ docker run --rm -e CAIRN_DATABASE_URL=... -e CAIRN_SERVER_ADDR=:8080 -p 8080:808
 docker compose -f deploy/docker-compose.yml up --build
 ```
 
-`cairn serve` applies migrations on start. Compose defaults to fake providers and host port 8080. A leftover volume with a different embedding dimension needs `cairn doctor`, `cairn reindex`, and a fresh ingest. See [troubleshooting](troubleshooting.md).
+`cairn serve` applies migrations on start. Compose starts Ollama against the host model store, serves the web UI at `/ui` on host port 8080, and stores the demo index in `cairn_demo`. The default models are `qwen3-embedding:0.6b` and `qwen3.5:9b`. Host CLI sessions keep using `cairn` on port 5433. A leftover host index with a different embedding dimension needs `cairn doctor`, `cairn reindex`, and a fresh ingest. See [troubleshooting](troubleshooting.md).
 
 ## Helm
 

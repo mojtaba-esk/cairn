@@ -89,7 +89,7 @@ func (a *App) chatStatus(ctx context.Context, id string) ChatProviderStatus {
 	}
 	models, listErr := provider.ListChatModels(ctx, cfg.Provider, cfg.BaseURL, cfg.APIKey)
 	if listErr != nil {
-		if id == "fake" || id == a.Cfg.Chat.Provider {
+		if id == "fake" {
 			st.Ready = true
 		} else {
 			st.Reason = "could not list models"

@@ -44,7 +44,7 @@ func TestUIEnabledServesPageAndEval(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/ui/app.js", nil)
 	rr = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
-	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "renderMarkdown") || !strings.Contains(rr.Body.String(), "Enter") || !strings.Contains(rr.Body.String(), "input stream") || !strings.Contains(rr.Body.String(), "AbortController") || !strings.Contains(rr.Body.String(), "sessionStorage") || !strings.Contains(rr.Body.String(), "chatHistory") || !strings.Contains(rr.Body.String(), "newChat") || !strings.Contains(rr.Body.String(), "recallPrompt") || !strings.Contains(rr.Body.String(), "ArrowUp") || !strings.Contains(rr.Body.String(), "/v1/chat") || !strings.Contains(rr.Body.String(), "loadChatCatalog") {
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "renderMarkdown") || !strings.Contains(rr.Body.String(), "Enter") || !strings.Contains(rr.Body.String(), "input stream") || !strings.Contains(rr.Body.String(), "AbortController") || !strings.Contains(rr.Body.String(), "sessionStorage") || !strings.Contains(rr.Body.String(), "chatHistory") || !strings.Contains(rr.Body.String(), "newChat") || !strings.Contains(rr.Body.String(), "recallPrompt") || !strings.Contains(rr.Body.String(), "ArrowUp") || !strings.Contains(rr.Body.String(), "/v1/chat") || !strings.Contains(rr.Body.String(), "loadChatCatalog") || !strings.Contains(rr.Body.String(), "ready(saved.provider)") {
 		t.Fatalf("app.js %d %s", rr.Code, rr.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodGet, "/ui/app.css", nil)

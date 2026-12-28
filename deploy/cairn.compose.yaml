@@ -1,0 +1,22 @@
+# Compose demo configuration. Secrets stay in the environment.
+server:
+  addr: ":8080"
+  request_timeout: 180s
+  write_timeout: 0s
+  ui_enabled: true
+database:
+  url: postgres://cairn:cairn@postgres:5432/cairn_demo?sslmode=disable
+embed:
+  provider: ollama
+  model: qwen3-embedding:0.6b
+  dim: 1024
+  base_url: http://ollama:11434
+  timeout: 60s
+chat:
+  provider: ollama
+  model: qwen3.5:9b
+  base_url: http://ollama:11434
+  timeout: 180s
+ingest:
+  allowed_roots:
+    - /examples

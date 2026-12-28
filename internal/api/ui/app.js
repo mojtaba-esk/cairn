@@ -585,7 +585,14 @@ const fillProviders = () => {
     const label = p.ready ? p.id : p.id + " (not ready)";
     return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(label) + "</option>";
   }).join("");
-  const provider = providers.some((p) => p.id === saved.provider) ? saved.provider : (chatCatalog.provider || (providers[0] && providers[0].id) || "");
+  const ready = (id) => providers.some((p) => p.id === id && p.ready);
+  let provider = "";
+  if (ready(saved.provider)) provider = saved.provider;
+  else if (ready(chatCatalog.provider)) provider = chatCatalog.provider;
+  else {
+    const firstReady = providers.find((p) => p.ready);
+    provider = (firstReady && firstReady.id) || chatCatalog.provider || (providers[0] && providers[0].id) || "";
+  }
   if (provider) $("provider").value = provider;
   fillModels($("provider").value, saved.provider === $("provider").value ? saved.model : "");
   persistChat();

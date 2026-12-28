@@ -211,7 +211,7 @@ func (s *Server) runIngest(ctx context.Context, src store.Source, run store.Inge
 			}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
 	start := time.Now()
 	pipe := s.App.Ingest
