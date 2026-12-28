@@ -14,6 +14,17 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Extended fuzz
-        run: go test -fuzz=Fuzz -fuzztime=30s ./internal/chunk ./internal/generate ./internal/capture ./internal/config ./internal/api ./internal/cairnmcp
+        run: |
+          set -euo pipefail
+          for pkg in ./internal/chunk ./internal/generate ./internal/capture ./internal/config ./internal/api ./internal/cairnmcp; do
+            mapfile -t tests < <(go test -list 'Fuzz.*' "$pkg" | grep '^Fuzz' || true)
+            if [ "${#tests[@]}" -eq 0 ]; then
+              echo "no fuzz tests in $pkg" >&2
+              exit 1
+            fi
+            for t in "${tests[@]}"; do
+              go test -fuzz="^${t}$" -fuzztime=30s "$pkg"
+            done
+          done
       - name: Unit
         run: go test -race -count=1 ./cmd/cairn ./internal/...

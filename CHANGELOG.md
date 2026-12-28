@@ -18,6 +18,7 @@ All notable changes to Cairn are documented here. The format follows Keep a Chan
 - Parent-section expansion now stays inside the matching heading instead of the whole document.
 - Ask treats near-refusals such as "not possible to determine" plus "indexed sources" as abstentions. `generate.PromptVersion` is `v3`.
 - Ask sets `abstained: true` when the chat model says it does not know based on the indexed sources. Retrieval score and coverage checks still run first.
+- Nightly fuzz now runs one package and one fuzz target at a time, because `go test -fuzz` rejects multiple packages and multiple matching targets.
 
 ### Changed
 

@@ -29,6 +29,7 @@ cairn.yaml
 CAIRN_BUILD_BRIEF.md
 docs/BUILD_BRIEF.md
 docs/PLAN.md
+docs/launch/
 memory-bank/
 .clinerules
 
